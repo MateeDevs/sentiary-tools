@@ -3,6 +3,7 @@ package sentiary
 import (
 	"context"
 	"encoding/json"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -18,35 +19,47 @@ func TestResourceExportPostsValuesAndPreservesBytes(t *testing.T) {
 		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/batch/project/export" || r.URL.RawQuery != "" || r.Header.Get("Content-Type") != "application/json" || r.Header.Get("If-None-Match") != "" {
 			t.Errorf("incorrect request: %+v", r)
 		}
-		var body struct {
-			IncludeEmpty bool     `json:"includeEmptyTranslations"`
-			Format       string   `json:"format"`
-			Languages    []string `json:"languages"`
-			Keys         []string `json:"keys"`
-			Required     []string `json:"requiredKeys"`
-			Plurals      []string `json:"pluralBases"`
+		var batch struct {
+			Files []struct {
+				ID           string   `json:"id"`
+				IncludeEmpty bool     `json:"includeEmptyTranslations"`
+				Format       string   `json:"format"`
+				Languages    []string `json:"languages"`
+				Keys         []string `json:"keys"`
+				Required     []string `json:"requiredKeys"`
+				Plurals      []string `json:"pluralBases"`
+			} `json:"files"`
 		}
 		decoder := json.NewDecoder(r.Body)
 		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&body); err != nil {
+		if err := decoder.Decode(&batch); err != nil {
 			t.Error(err)
 		}
+		if len(batch.Files) != 1 || batch.Files[0].ID != "file" {
+			t.Fatal("expected standalone file")
+		}
+		body := batch.Files[0]
 		if body.Format != "android" || !reflect.DeepEqual(body.Keys, []string{"count"}) || !reflect.DeepEqual(body.Required, body.Keys) || !reflect.DeepEqual(body.Plurals, body.Keys) {
 			t.Errorf("wrong payload: %+v", body)
 		}
-		_, _ = w.Write(content)
+		writer := multipart.NewWriter(w)
+		w.Header().Set("Content-Type", writer.FormDataContentType())
+		f, _ := writer.CreateFormFile("file", "export.bin")
+		_, _ = f.Write(content)
+		_ = writer.WriteField("manifest", `{"successes":["file"],"errors":{}}`)
+		_ = writer.Close()
 	}))
 	defer server.Close()
 	keys := []string{"count"}
 	repo := NewDownloadRepository(Config{BaseURL: server.URL}, server.Client())
-	response, err := repo.Export(context.Background(), download.Project{ID: "project", APIKey: "key"}, download.File{
+	response, err := repo.ExportFiles(context.Background(), download.Project{ID: "project", APIKey: "key"}, map[string]download.File{"file": {
 		Format: "android", Layout: download.PerLanguage, Languages: []string{"en"},
 		Options: download.ExportOptions{Keys: &keys, RequiredKeys: keys, PluralBases: keys},
-	})
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(content, response) {
+	if !reflect.DeepEqual(content, response["file"]) {
 		t.Fatal("server bytes changed")
 	}
 }
@@ -71,7 +84,7 @@ func TestResourceExportFailureDoesNotFallback(t *testing.T) {
 			}))
 			defer server.Close()
 			repo := NewDownloadRepository(Config{BaseURL: server.URL}, server.Client())
-			_, err := repo.Export(context.Background(), download.Project{ID: "p", APIKey: "key"}, test.file)
+			_, err := repo.ExportFiles(context.Background(), download.Project{ID: "p", APIKey: "key"}, map[string]download.File{"file": test.file})
 			if err == nil || !strings.Contains(err.Error(), "requires backend POST resource export") {
 				t.Fatalf("unclear unsupported endpoint error: %v", err)
 			}

@@ -30,7 +30,7 @@ Pulls for the same configuration wait for one another. Cancellation stops the wa
 
 All requested exports must succeed before any generated file changes. Individual file replacement is atomic, but the whole pull is not a multi-file transaction. An I/O failure can leave some files updated; inspect affected files before retrying with `--force`.
 
-An online pull requests authenticated batch info once per project using its configured credentials. When the project’s `termsLastModified` timestamp matches the one saved with a valid cached export, the CLI restores the file locally. It downloads only missing, changed, or corrupt exports. A missing timestamp requires a fresh download. A server or authorization error fails the pull.
+An online pull requests authenticated batch info once per project using its configured credentials. When the project’s `termsLastModified` timestamp matches the one saved with a valid cached export, the CLI restores the file locally. For each project with missing, changed, or corrupt exports, one request downloads those files together. If any file fails or the response ends early, the previous completed set and destinations remain available. A missing timestamp requires a fresh download. A server or authorization error fails the pull.
 
 The CLI records the timestamp observed at the start. Edits during a pull may appear in some files. The next online pull sees the newer timestamp and refreshes the files. A completed set may remain available even if a later destination write fails.
 

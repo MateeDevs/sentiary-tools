@@ -16,7 +16,7 @@ sentiary-cli version --json
 
 `version` is a string; `integrationProtocols` is an array of supported integer versions. The current executable advertises `[1]`. Negotiate support before running a request; do not infer it solely from a release version. `--version --json` and `-v --json` also work. Extra version arguments return usage exit 2.
 
-The CLI checks authenticated project batch info and reuses verified exports with matching timestamps. A cache miss requires the shared POST export endpoint. The Gradle plugin stages the final server bytes. See the
+The CLI checks authenticated project batch info and reuses verified exports with matching timestamps. For each project with cache misses, one POST downloads all missing exports. The CLI verifies the final manifest before passing the bytes to the plugin. The Gradle plugin stages the final server bytes. See the
 [configuration reference](../configuration/reference.md#selection-required-translations-and-plurals).
 
 ## Request

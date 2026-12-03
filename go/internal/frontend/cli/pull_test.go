@@ -50,7 +50,7 @@ func pullApp(t *testing.T, config string, transport roundTripFunc) (*App, string
 		if strings.HasSuffix(request.URL.Path, "/info") {
 			return jsonResponse(request, `{"termsLastModified":"2026-01-01T00:00:00.123456Z","languages":["en","cs"]}`), nil
 		}
-		return transport(request)
+		return batchFixture(t, request, transport)
 	})})
 	stdout := &bytes.Buffer{}
 	app.Stdout, app.Stderr = stdout, io.Discard
@@ -102,20 +102,26 @@ func TestWarmPullRestoresDeletedFileWithOnlyBatchInfo(t *testing.T) {
 		case "GET /api/v1/batch/mobile-project/info":
 			return jsonResponse(r, `{"termsLastModified":"2026-01-01T00:00:00.123456Z","languages":["en","cs"]}`), nil
 		case "POST /api/v1/batch/mobile-project/export":
-			return textResponse(r, content), nil
+			return batchFixture(t, r, func(r *http.Request) (*http.Response, error) { return textResponse(r, content), nil })
 		default:
 			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
 			return nil, nil
 		}
 	})
-	app, path, _ := pullApp(t, catalogConfig, transport)
+	config := strings.Replace(catalogConfig, `format = "xcstrings"`, `format = "xlsx"`, 1)
+	config = strings.Replace(config, `layout = "combined"`, `layout = "per_language"`, 1)
+	config = strings.Replace(config, "generated/Localizable.xcstrings", "generated/{language}.xlsx", 1)
+	app, path, _ := pullApp(t, config, transport)
 	app.Downloads = sentiary.NewDownloadRepository(sentiary.Config{BaseURL: "https://example.test"}, &http.Client{Transport: transport})
 	args := []string{"pull", "--config", path}
 	if err := app.Run(context.Background(), args); err != nil {
 		t.Fatal(err)
 	}
-	target := filepath.Join(filepath.Dir(path), "generated", "Localizable.xcstrings")
-	if err := os.Remove(target); err != nil {
+	if !reflect.DeepEqual(requests, []string{"GET /api/v1/batch/mobile-project/info", "POST /api/v1/batch/mobile-project/export"}) {
+		t.Fatalf("cold requests: %v", requests)
+	}
+	dir := filepath.Join(filepath.Dir(path), "generated")
+	if err := os.RemoveAll(dir); err != nil {
 		t.Fatal(err)
 	}
 	requests = nil
@@ -125,9 +131,11 @@ func TestWarmPullRestoresDeletedFileWithOnlyBatchInfo(t *testing.T) {
 	if !reflect.DeepEqual(requests, []string{"GET /api/v1/batch/mobile-project/info"}) {
 		t.Fatalf("warm requests: %v", requests)
 	}
-	actual, err := os.ReadFile(target)
-	if err != nil || string(actual) != content {
-		t.Fatalf("restored bytes: %x, %v", actual, err)
+	for _, name := range []string{"en.xlsx", "cs.xlsx"} {
+		actual, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || string(actual) != content {
+			t.Fatalf("restored bytes: %x, %v", actual, err)
+		}
 	}
 }
 
@@ -371,7 +379,7 @@ func TestConcurrentPullProcessesSerializeFetchingAndWriting(t *testing.T) {
 			_, _ = io.WriteString(w, `{"termsLastModified":"2026-01-01T00:00:00.123456Z","languages":["en","cs"]}`)
 			return
 		}
-		_, _ = io.WriteString(w, "complete catalog")
+		serveBatchFixture(t, w, r, "complete catalog")
 	}))
 	defer server.Close()
 	root := t.TempDir()

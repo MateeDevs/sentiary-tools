@@ -2,7 +2,6 @@ package download
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -10,26 +9,11 @@ import (
 
 type fakeRepository struct {
 	languages []string
-	exported  []File
-	failAt    int
 }
 
 func (repo *fakeRepository) Languages(context.Context, Project) ([]string, error) {
 	return repo.languages, nil
 }
-func (repo *fakeRepository) Export(_ context.Context, _ Project, file File) ([]byte, error) {
-	repo.exported = append(repo.exported, file)
-	if len(repo.exported) == repo.failAt {
-		return nil, errors.New("download failed")
-	}
-	return []byte("content"), nil
-}
-
-type fakeStore struct{ committed []DownloadedFile }
-
-func (*fakeStore) Validate([]File) error                     { return nil }
-func (store *fakeStore) Commit(files []DownloadedFile) error { store.committed = files; return nil }
-
 func config() Config {
 	return Config{Directory: filepath.Join(string(filepath.Separator), "repo"), Projects: map[string]Project{"app": {ID: "p"}},
 		Outputs: map[string]Output{"ios": {Project: "app", Format: "xcstrings", Layout: Combined, Languages: []string{"en", "cs"}, SourceLanguage: "en", Path: "Localizable.xcstrings"}}}
@@ -104,18 +88,6 @@ func TestDestinationCannotBeAnotherOutputsDirectory(t *testing.T) {
 	config.Outputs["other"] = other
 	if _, err := Plan(context.Background(), config, nil, &fakeRepository{}); err == nil {
 		t.Fatal("accepted file/directory collision")
-	}
-}
-
-func TestDownloadFailureDoesNotCommitAnyFiles(t *testing.T) {
-	store := &fakeStore{}
-	repo := &fakeRepository{failAt: 2}
-	files := []File{{Output: "first", Project: "app"}, {Output: "second", Project: "app"}}
-	if err := Pull(context.Background(), config(), files, repo, store); err == nil {
-		t.Fatal("download error was lost")
-	}
-	if store.committed != nil {
-		t.Fatal("partial download was committed")
 	}
 }
 

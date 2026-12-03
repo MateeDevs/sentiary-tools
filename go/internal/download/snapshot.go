@@ -18,6 +18,7 @@ type State struct {
 
 type SnapshotRepository interface {
 	Repository
+	ExportFiles(context.Context, Project, map[string]File) (map[string][]byte, error)
 	Server() string
 	State(context.Context, Project) (State, error)
 }
@@ -68,9 +69,6 @@ type statePlanner struct{ states map[string]State }
 
 func (p statePlanner) Languages(_ context.Context, project Project) ([]string, error) {
 	return p.states[project.ID].Languages, nil
-}
-func (statePlanner) Export(context.Context, Project, File) ([]byte, error) {
-	return nil, fmt.Errorf("planner cannot export")
 }
 
 func selectedConfig(config Config, selected []string) (Config, error) {
@@ -147,24 +145,44 @@ func FetchSnapshot(ctx context.Context, config Config, selected []string, reposi
 	if err != nil {
 		return nil, err
 	}
+	type batch struct {
+		project Project
+		files   map[string]File
+	}
+	missing := map[string]batch{}
+	seen := map[string]bool{}
 	for _, file := range files {
 		project := config.Projects[file.Project]
 		request := RequestFor(config, file)
-		key := request.ID()
-		if _, duplicate := snapshot.Exports[key]; duplicate {
+		id := request.ID()
+		if seen[id] {
 			continue
 		}
-		modified := snapshot.Projects[project.ID].TermsLastModified
-		cached, found := findExport(previous, project.ID, modified, key)
+		seen[id] = true
+		cached, found := findExport(previous, project.ID, snapshot.Projects[project.ID].TermsLastModified, id)
 		if found {
-			snapshot.Exports[key] = cached
+			snapshot.Exports[id] = cached
 			continue
 		}
-		content, err := repository.Export(ctx, project, file)
+		group, exists := missing[project.ID]
+		if !exists {
+			group = batch{project: project, files: map[string]File{}}
+			missing[project.ID] = group
+		}
+		group.files[id] = file
+	}
+	for _, group := range missing {
+		contents, err := repository.ExportFiles(ctx, group.project, group.files)
 		if err != nil {
 			return nil, err
 		}
-		snapshot.Exports[key] = CachedExport{Request: request, Checksum: Digest(content), Content: content, Valid: true}
+		for id, file := range group.files {
+			content, ok := contents[id]
+			if !ok {
+				return nil, fmt.Errorf("missing export for output %q", file.Output)
+			}
+			snapshot.Exports[id] = CachedExport{Request: RequestFor(config, file), Checksum: Digest(content), Content: content, Valid: true}
+		}
 	}
 	downloaded, err := restoreFiles(config, files, snapshot)
 	if err != nil {

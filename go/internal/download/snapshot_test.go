@@ -38,6 +38,18 @@ func (r *snapshotRepo) State(context.Context, Project) (State, error) {
 func (r *snapshotRepo) Languages(context.Context, Project) ([]string, error) {
 	panic("pull should use batch info for languages")
 }
+func (r *snapshotRepo) ExportFiles(ctx context.Context, project Project, files map[string]File) (map[string][]byte, error) {
+	contents := map[string][]byte{}
+	for id, file := range files {
+		data, err := r.Export(ctx, project, file)
+		if err != nil {
+			return nil, err
+		}
+		contents[id] = data
+	}
+	return contents, nil
+}
+
 func (r *snapshotRepo) Export(_ context.Context, _ Project, file File) ([]byte, error) {
 	r.calls++
 	if r.export != nil {

@@ -467,6 +467,7 @@ Export project strings.
 
 ```sh
 sentiary-cli export --format=json --language=cs --output=strings.json
+sentiary-cli export --format=xlsx --language=cs --output=translations.xlsx
 ```
 
 | Option | Purpose and accepted values | Type / requirement / default | Example |
@@ -512,6 +513,7 @@ Download configured translation outputs.
 
 ```sh
 sentiary-cli pull --output=android --output=compose --dry-run
+sentiary-cli pull --output=android --output=compose
 ```
 
 | Option | Purpose and accepted values | Type / requirement / default | Example |

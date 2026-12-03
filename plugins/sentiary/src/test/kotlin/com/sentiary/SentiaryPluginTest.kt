@@ -1,5 +1,6 @@
 package com.sentiary
 
+import com.google.gson.JsonParser
 import org.gradle.testkit.runner.GradleRunner
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -355,7 +356,21 @@ class SentiaryPluginTest {
                 } else {
                     ""
                 }
-                val bytes = "<resources><string name=\"remote\">Actual CLI</string>$plural</resources>".toByteArray()
+                val files = JsonParser.parseString(request).asJsonObject.getAsJsonArray("files")
+                val ids = files.map { it.asJsonObject.get("id").asString }
+                assertTrue(ids.isNotEmpty())
+                val bytes = buildString {
+                    ids.forEach { id ->
+                        append("--fixture\r\n")
+                        append("Content-Disposition: form-data; name=\"$id\"; filename=\"strings.xml\"\r\n")
+                        append("Content-Type: application/xml\r\n\r\n")
+                        append("<resources><string name=\"remote\">Actual CLI</string>$plural</resources>\r\n")
+                    }
+                    append("--fixture\r\nContent-Disposition: form-data; name=\"manifest\"\r\n\r\n")
+                    append("""{"successes":[${ids.joinToString { "\"$it\"" }}],"errors":{}}""")
+                    append("\r\n--fixture--\r\n")
+                }.toByteArray()
+                exchange.responseHeaders.set("Content-Type", "multipart/form-data; boundary=fixture")
                 exchange.sendResponseHeaders(200, bytes.size.toLong())
                 exchange.responseBody.use { it.write(bytes) }
             }

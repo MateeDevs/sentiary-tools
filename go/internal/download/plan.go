@@ -65,34 +65,6 @@ type DownloadedFile struct {
 	Content []byte
 }
 
-type Store interface {
-	Validate([]File) error
-	Commit([]DownloadedFile) error
-}
-
-// Pull downloads the complete selection before changing any destination file.
-func Pull(ctx context.Context, config Config, files []File, repository Repository, store Store) error {
-	if err := store.Validate(files); err != nil {
-		return err
-	}
-	downloaded := make([]DownloadedFile, 0, len(files))
-	for _, file := range files {
-		content, err := repository.Export(ctx, config.Projects[file.Project], file)
-		if err != nil {
-			return fmt.Errorf("output %q: download failed: %w", file.Output, err)
-		}
-		downloaded = append(downloaded, DownloadedFile{File: file, Content: content})
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	// Detect edits made while requests were in flight as well.
-	if err := store.Validate(files); err != nil {
-		return err
-	}
-	return store.Commit(downloaded)
-}
-
 // File contains no credentials and can safely be shown in a download preview.
 type File struct {
 	Options        ExportOptions
@@ -106,10 +78,9 @@ type File struct {
 	Path           string
 }
 
-// Repository provides project languages and complete exported files.
+// Repository provides the project languages needed to plan output paths.
 type Repository interface {
 	Languages(context.Context, Project) ([]string, error)
-	Export(context.Context, Project, File) ([]byte, error)
 }
 
 // Plan resolves all selected destinations before any export or file write.

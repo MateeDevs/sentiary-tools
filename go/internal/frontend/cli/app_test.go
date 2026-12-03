@@ -24,27 +24,30 @@ func (function roundTripFunc) RoundTrip(request *http.Request) (*http.Response, 
 
 func TestExportCommandPostsSelectionAndWritesExactBytes(t *testing.T) {
 	content := []byte{0, 255, 1, 13, 10}
-	api := newTestAPI(func(request *http.Request) (*http.Response, error) {
-		if request.Method != http.MethodPost || request.URL.Path != "/api/v1/batch/asdf/export" || request.URL.RawQuery != "" {
-			t.Fatalf("unexpected request: %s %s", request.Method, request.URL)
-		}
-		if request.Header.Get("Authorization") != "Bearer test-key" {
-			t.Fatal("missing export credential")
-		}
-		var body struct {
-			Format       string   `json:"format"`
-			Languages    []string `json:"languages"`
-			IncludeEmpty bool     `json:"includeEmptyTranslations"`
-		}
-		decoder := json.NewDecoder(request.Body)
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&body); err != nil {
-			t.Fatal(err)
-		}
-		if body.Format != "xlsx" || !slices.Equal(body.Languages, []string{"cs-CZ"}) || !body.IncludeEmpty {
-			t.Fatalf("unexpected selection: %+v", body)
-		}
-		return textResponse(request, string(content)), nil
+	api := newTestAPI(func(r *http.Request) (*http.Response, error) {
+		return batchFixture(t, r, func(request *http.Request) (*http.Response, error) {
+			if request.Method != http.MethodPost || request.URL.Path != "/api/v1/batch/asdf/export" || request.URL.RawQuery != "" {
+				t.Fatalf("unexpected request: %s %s", request.Method, request.URL)
+			}
+			if request.Header.Get("Authorization") != "Bearer test-key" {
+				t.Fatal("missing export credential")
+			}
+			var body struct {
+				ID           string   `json:"id"`
+				Format       string   `json:"format"`
+				Languages    []string `json:"languages"`
+				IncludeEmpty bool     `json:"includeEmptyTranslations"`
+			}
+			decoder := json.NewDecoder(request.Body)
+			decoder.DisallowUnknownFields()
+			if err := decoder.Decode(&body); err != nil {
+				t.Fatal(err)
+			}
+			if body.Format != "xlsx" || !slices.Equal(body.Languages, []string{"cs-CZ"}) || !body.IncludeEmpty {
+				t.Fatalf("unexpected selection: %+v", body)
+			}
+			return textResponse(request, string(content)), nil
+		})
 	})
 	stdout := &bytes.Buffer{}
 	app := New(api)
@@ -59,8 +62,10 @@ func TestExportCommandPostsSelectionAndWritesExactBytes(t *testing.T) {
 }
 
 func TestExportCommandWritesFile(t *testing.T) {
-	api := newTestAPI(func(request *http.Request) (*http.Response, error) {
-		return textResponse(request, "exported content"), nil
+	api := newTestAPI(func(r *http.Request) (*http.Response, error) {
+		return batchFixture(t, r, func(request *http.Request) (*http.Response, error) {
+			return textResponse(request, "exported content"), nil
+		})
 	})
 	app := New(api)
 	app.Stdout = io.Discard
@@ -276,3 +281,33 @@ const cliProjectJSON = `{
 	"name":"App",
 	"membership":{"role":"administrator","permissions":[]}
 }`
+
+func TestStandaloneExportPreservesDestinationOnTruncation(t *testing.T) {
+	for _, destination := range []string{"stdout", "file"} {
+		t.Run(destination, func(t *testing.T) {
+			app := New(newTestAPI(func(r *http.Request) (*http.Response, error) {
+				response := textResponse(r, "--wire\r\nContent-Disposition: form-data; name=\"file\"; filename=\"data\"\r\nContent-Type: application/octet-stream\r\n\r\npartial")
+				response.Header.Set("Content-Type", "multipart/form-data; boundary=wire")
+				return response, nil
+			}))
+			var stdout bytes.Buffer
+			app.Stdout = &stdout
+			app.Stderr = io.Discard
+			args := []string{"export", "--project-id=p", "--format=xlsx", "--language=en"}
+			target := filepath.Join(t.TempDir(), "existing.xlsx")
+			if err := os.WriteFile(target, []byte("existing"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if destination == "file" {
+				args = append(args, "--output="+target)
+			}
+			if err := app.Run(context.Background(), args); err == nil {
+				t.Fatal("truncation accepted")
+			}
+			data, err := os.ReadFile(target)
+			if err != nil || string(data) != "existing" || stdout.Len() != 0 {
+				t.Fatalf("published incomplete export: %q, %q, %v", data, stdout.Bytes(), err)
+			}
+		})
+	}
+}

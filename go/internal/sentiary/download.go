@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -57,8 +59,8 @@ func (repository *DownloadRepository) State(ctx context.Context, project downloa
 	return state, nil
 }
 
-func (repository *DownloadRepository) Export(ctx context.Context, project download.Project, file download.File) ([]byte, error) {
-	return repository.client(project).export(ctx, project.ID, file)
+func (repository *DownloadRepository) ExportFiles(ctx context.Context, project download.Project, files map[string]download.File) (map[string][]byte, error) {
+	return repository.client(project).exportFiles(ctx, project.ID, files)
 }
 
 func (client *Client) ExportStrings(ctx context.Context, input ExportInput) ([]byte, error) {
@@ -72,47 +74,69 @@ func (client *Client) ExportStrings(ctx context.Context, input ExportInput) ([]b
 		Layout:       download.PerLanguage,
 		IncludeEmpty: input.IncludeEmptyTranslations,
 	}
-	return client.export(ctx, projectID, file)
+	contents, err := client.exportFiles(ctx, projectID, map[string]download.File{"file": file})
+	return contents["file"], err
 }
 
-func (client *Client) export(ctx context.Context, projectID string, file download.File) (content []byte, err error) {
-	defer func() { err = redactCredential(err, client.config.APIKey) }()
+var exportID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+
+type exportFile struct {
+	ID             string   `json:"id"`
+	Format         string   `json:"format"`
+	Languages      []string `json:"languages"`
+	SourceLanguage string   `json:"sourceLanguage,omitempty"`
+	IncludeEmpty   bool     `json:"includeEmptyTranslations"`
+	*download.ExportOptions
+}
+
+func makeExportFile(id string, file download.File) (exportFile, error) {
+	if id == "manifest" || !exportID.MatchString(id) {
+		return exportFile{}, fmt.Errorf("invalid export ID %q", id)
+	}
 	if err := file.Options.Validate(file.Format); err != nil {
-		return nil, err
+		return exportFile{}, err
 	}
 	format, ok := download.LookupFormat(file.Format)
 	if !ok {
-		return nil, fmt.Errorf("unsupported export format")
+		return exportFile{}, fmt.Errorf("unsupported export format")
 	}
 	if err := download.ValidateLanguages(file.Languages); err != nil {
-		return nil, err
+		return exportFile{}, err
 	}
 	switch file.Layout {
 	case download.Combined:
 		if !format.Combined || !slices.Contains(file.Languages, file.SourceLanguage) {
-			return nil, fmt.Errorf("invalid combined export selection")
+			return exportFile{}, fmt.Errorf("invalid combined export selection")
 		}
 	case download.PerLanguage:
 		if len(file.Languages) != 1 {
-			return nil, fmt.Errorf("per_language export requires one language")
+			return exportFile{}, fmt.Errorf("per_language export requires one language")
 		}
 	default:
-		return nil, fmt.Errorf("unsupported export layout")
+		return exportFile{}, fmt.Errorf("unsupported export layout")
 	}
+	payload := exportFile{ID: id, Format: file.Format, Languages: file.Languages, IncludeEmpty: file.IncludeEmpty, ExportOptions: file.Options.Canonical()}
+	if file.Layout == download.Combined {
+		payload.SourceLanguage = file.SourceLanguage
+	}
+	return payload, nil
+}
+
+func (client *Client) exportFiles(ctx context.Context, projectID string, files map[string]download.File) (contents map[string][]byte, err error) {
+	defer func() { err = redactCredential(err, client.config.APIKey) }()
 	endpoint, err := client.endpoint("batch", projectID, "export", nil)
 	if err != nil {
 		return nil, err
 	}
 	payload := struct {
-		Format         string   `json:"format"`
-		Languages      []string `json:"languages"`
-		SourceLanguage *string  `json:"sourceLanguage,omitempty"`
-		IncludeEmpty   bool     `json:"includeEmptyTranslations"`
-		*download.ExportOptions
-	}{Format: file.Format, Languages: file.Languages,
-		IncludeEmpty: file.IncludeEmpty, ExportOptions: file.Options.Canonical()}
-	if file.Layout == download.Combined {
-		payload.SourceLanguage = &file.SourceLanguage
+		Files []exportFile `json:"files"`
+	}{}
+	for _, id := range slices.Sorted(maps.Keys(files)) {
+		item, err := makeExportFile(id, files[id])
+		if err != nil {
+			return nil, err
+		}
+		payload.Files = append(payload.Files, item)
 	}
 	encoded, encodeErr := json.Marshal(payload)
 	if encodeErr != nil {
@@ -126,6 +150,7 @@ func (client *Client) export(ctx context.Context, projectID string, file downloa
 		return nil, err
 	}
 	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "multipart/form-data")
 	response, err := client.http.Do(request)
 	if err != nil {
 		return nil, err
@@ -138,11 +163,7 @@ func (client *Client) export(ctx context.Context, projectID string, file downloa
 		}
 		return nil, fmt.Errorf("export failed: HTTP %d: %s", response.StatusCode, strings.TrimSpace(string(message)))
 	}
-	content, err = io.ReadAll(response.Body)
-	if err != nil {
-		return nil, fmt.Errorf("read export response: %w", err)
-	}
-	return content, nil
+	return readExportParts(response.Body, response.Header.Get("Content-Type"), files)
 }
 
 type credentialError struct {

@@ -56,7 +56,7 @@ func TestPullProjectEnvironmentCredentialsAndRotation(t *testing.T) {
 					_, _ = w.Write([]byte(`{"termsLastModified":"2026-01-01T00:00:00.123456Z","languages":["en","cs"]}`))
 					return
 				}
-				_, _ = w.Write([]byte("exact server bytes"))
+				serveBatchFixture(t, w, r, "exact server bytes")
 			}))
 			defer server.Close()
 			app, path, stdout := pullApp(t, config, func(*http.Request) (*http.Response, error) { t.Fatal("unexpected fixture transport"); return nil, nil })
