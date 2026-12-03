@@ -5,7 +5,7 @@ id = "replace-with-project-id"
 api_key = "replace-with-project-api-key"
 languages = ["en", "cs"]
 source_language = "en"
-include_empty = false
+include_missing = false
 
 [outputs.android]
 project = "mobile"

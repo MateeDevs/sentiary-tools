@@ -47,17 +47,10 @@ func pullApp(t *testing.T, config string, transport roundTripFunc) (*App, string
 	}
 	app := New(newTestAPI(transport))
 	app.Downloads = sentiary.NewDownloadRepository(sentiary.Config{BaseURL: "https://example.test"}, &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
-		if strings.HasSuffix(request.URL.Path, "/export/state") {
-			return jsonResponse(request, `{"projectGeneration":"g","dataRevision":"1","exporterVersion":"v","languages":["en","cs"]}`), nil
+		if strings.HasSuffix(request.URL.Path, "/info") {
+			return jsonResponse(request, `{"termsLastModified":"2026-01-01T00:00:00.123456Z","languages":["en","cs"]}`), nil
 		}
-		response, err := transport(request)
-		if err == nil && response.StatusCode == 200 {
-			response.Header.Set("ETag", `W/"test"`)
-			response.Header.Set("X-Sentiary-Project-Generation", "g")
-			response.Header.Set("X-Sentiary-Data-Revision", "1")
-			response.Header.Set("X-Sentiary-Exporter-Version", "v")
-		}
-		return response, err
+		return batchFixture(t, request, transport)
 	})})
 	stdout := &bytes.Buffer{}
 	app.Stdout, app.Stderr = stdout, io.Discard
@@ -69,7 +62,7 @@ func TestPullCombinedUsesOneExportRequestAndSavesExactBytes(t *testing.T) {
 	content := "{\"sourceLanguage\":\"en\",\"strings\":{\"hello\":\"Ahoj 👋\"}}"
 	app, path, _ := pullApp(t, catalogConfig, func(request *http.Request) (*http.Response, error) {
 		calls++
-		if request.Method != http.MethodPost || request.URL.Path != "/api/v1/batch/mobile-project/export/resources" || request.URL.RawQuery != "" {
+		if request.Method != http.MethodPost || request.URL.Path != "/api/v1/batch/mobile-project/export" || request.URL.RawQuery != "" {
 			t.Fatalf("wrong endpoint: %s", request.URL.Path)
 		}
 		var body struct {
@@ -94,6 +87,77 @@ func TestPullCombinedUsesOneExportRequestAndSavesExactBytes(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(filepath.Dir(path), "generated", "Localizable.xcstrings"))
 	if err != nil || string(data) != content || calls != 1 {
 		t.Fatalf("incorrect saved catalog: %q, calls=%d, error=%v", data, calls, err)
+	}
+}
+
+func TestPullMigratesLegacyConfigAfterPreview(t *testing.T) {
+	legacy := catalogConfig + "include_empty = true\n"
+	app, path, _ := pullApp(t, legacy, func(r *http.Request) (*http.Response, error) {
+		return textResponse(r, "catalog"), nil
+	})
+	for _, dryRun := range []bool{true, false} {
+		args := []string{"pull", "--config", path}
+		want := strings.Replace(legacy, "include_empty", "include_missing", 1)
+		if dryRun {
+			args = append(args, "--dry-run")
+			want = legacy
+		}
+		if err := app.Run(t.Context(), args); err != nil {
+			t.Fatal(err)
+		}
+		content, err := os.ReadFile(path)
+		if err != nil || string(content) != want {
+			t.Fatalf("unexpected config after dryRun=%v", dryRun)
+		}
+	}
+}
+
+func TestWarmPullRestoresDeletedFileWithOnlyBatchInfo(t *testing.T) {
+	var requests []string
+	content := string([]byte{0, 255, 1})
+	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		requests = append(requests, r.Method+" "+r.URL.Path)
+		if r.Header.Get("Authorization") != "Bearer private-project-key" {
+			t.Fatal("missing online authorization")
+		}
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/batch/mobile-project/info":
+			return jsonResponse(r, `{"termsLastModified":"2026-01-01T00:00:00.123456Z","languages":["en","cs"]}`), nil
+		case "POST /api/v1/batch/mobile-project/export":
+			return batchFixture(t, r, func(r *http.Request) (*http.Response, error) { return textResponse(r, content), nil })
+		default:
+			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+			return nil, nil
+		}
+	})
+	config := strings.Replace(catalogConfig, `format = "xcstrings"`, `format = "xlsx"`, 1)
+	config = strings.Replace(config, `layout = "combined"`, `layout = "per_language"`, 1)
+	config = strings.Replace(config, "generated/Localizable.xcstrings", "generated/{language}.xlsx", 1)
+	app, path, _ := pullApp(t, config, transport)
+	app.Downloads = sentiary.NewDownloadRepository(sentiary.Config{BaseURL: "https://example.test"}, &http.Client{Transport: transport})
+	args := []string{"pull", "--config", path}
+	if err := app.Run(context.Background(), args); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(requests, []string{"GET /api/v1/batch/mobile-project/info", "POST /api/v1/batch/mobile-project/export"}) {
+		t.Fatalf("cold requests: %v", requests)
+	}
+	dir := filepath.Join(filepath.Dir(path), "generated")
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	requests = nil
+	if err := app.Run(context.Background(), args); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(requests, []string{"GET /api/v1/batch/mobile-project/info"}) {
+		t.Fatalf("warm requests: %v", requests)
+	}
+	for _, name := range []string{"en.xlsx", "cs.xlsx"} {
+		actual, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || string(actual) != content {
+			t.Fatalf("restored bytes: %x, %v", actual, err)
+		}
 	}
 }
 
@@ -132,7 +196,7 @@ func TestPullDryRunContainsNoCredentialsAndWritesNoState(t *testing.T) {
 	}
 }
 
-func TestPullExpandsAllLanguagesThroughExportState(t *testing.T) {
+func TestPullExpandsAllLanguagesThroughBatchInfo(t *testing.T) {
 	calls := 0
 	app, path, _ := pullApp(t, strings.Replace(catalogConfig, `["en", "cs"]`, `"*"`, 1), func(request *http.Request) (*http.Response, error) {
 		calls++
@@ -212,29 +276,40 @@ func TestOfflinePullRestoresAfterBuildDeletionWithoutCredentialsOrNetwork(t *tes
 	}
 }
 
-func TestDestinationFailureLeavesPublishedSetAvailableForOfflineRestore(t *testing.T) {
-	app, path, _ := pullApp(t, catalogConfig, func(request *http.Request) (*http.Response, error) { return textResponse(request, "cached"), nil })
+func TestEditedDestinationKeepsPreviousSetForOfflineRestore(t *testing.T) {
+	content := "original"
+	timestamp := "2026-01-01T00:00:00Z"
+	transport := roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(request.URL.Path, "/info") {
+			return jsonResponse(request, `{"termsLastModified":"`+timestamp+`","languages":["en","cs"]}`), nil
+		}
+		return batchFixture(t, request, func(item *http.Request) (*http.Response, error) { return textResponse(item, content), nil })
+	})
+	app, path, _ := pullApp(t, catalogConfig, transport)
+	app.Downloads = sentiary.NewDownloadRepository(sentiary.Config{BaseURL: "https://example.test"}, &http.Client{Transport: transport})
+	args := []string{"pull", "--config", path}
+	if err := app.Run(context.Background(), args); err != nil {
+		t.Fatal(err)
+	}
 	target := filepath.Join(filepath.Dir(path), "generated", "Localizable.xcstrings")
-	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+	if err := os.WriteFile(target, []byte("manual edit"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(target, []byte("manual"), 0o600); err != nil {
+	timestamp, content = "2026-01-02T00:00:00Z", "changed"
+	if err := app.Run(context.Background(), args); err == nil || !strings.Contains(err.Error(), "manually modified") {
+		t.Fatalf("expected ownership failure, got %v", err)
+	}
+	if data, err := os.ReadFile(target); err != nil || string(data) != "manual edit" {
+		t.Fatalf("manual edit changed: %q, %v", data, err)
+	}
+	if err := os.Remove(target); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.Run(context.Background(), []string{"pull", "--config", path}); err == nil {
-		t.Fatal("overwrote unowned target")
-	}
-	if err := os.RemoveAll(filepath.Dir(target)); err != nil {
+	if err := app.Run(context.Background(), append(args, "--offline")); err != nil {
 		t.Fatal(err)
 	}
-	app.DownloadServer = "https://example.test"
-	app.Downloads = nil
-	if err := app.Run(context.Background(), []string{"pull", "--config", path, "--offline"}); err != nil {
-		t.Fatal(err)
-	}
-	restored, err := os.ReadFile(target)
-	if err != nil || string(restored) != "cached" {
-		t.Fatal("completed set was not published before target write")
+	if data, err := os.ReadFile(target); err != nil || string(data) != "original" {
+		t.Fatalf("restored failed pull: %q, %v", data, err)
 	}
 }
 
@@ -329,19 +404,15 @@ func TestConcurrentPullProcessesSerializeFetchingAndWriting(t *testing.T) {
 	firstStarted := make(chan struct{})
 	release := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/state") {
+		if strings.HasSuffix(r.URL.Path, "/info") {
 			if states.Add(1) == 1 {
 				close(firstStarted)
 				<-release
 			}
-			_, _ = io.WriteString(w, `{"projectGeneration":"g","dataRevision":"1","exporterVersion":"v","languages":["en","cs"]}`)
+			_, _ = io.WriteString(w, `{"termsLastModified":"2026-01-01T00:00:00.123456Z","languages":["en","cs"]}`)
 			return
 		}
-		w.Header().Set("ETag", `W/"test"`)
-		w.Header().Set("X-Sentiary-Project-Generation", "g")
-		w.Header().Set("X-Sentiary-Data-Revision", "1")
-		w.Header().Set("X-Sentiary-Exporter-Version", "v")
-		_, _ = io.WriteString(w, "complete catalog")
+		serveBatchFixture(t, w, r, "complete catalog")
 	}))
 	defer server.Close()
 	root := t.TempDir()

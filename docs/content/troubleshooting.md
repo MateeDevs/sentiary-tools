@@ -17,7 +17,7 @@ tags:
 | Wrong language folder | Locale mapping changes paths only; use exact remote language IDs and explicit consumer-compatible qualifiers |
 | Alias source missing | Every chain must end in a project language; aliases copy whole files |
 | Combined catalog rejected | Use `xcstrings`, fixed path, selected source, no locale map/aliases/placeholders |
-| Binary export needed | Use configured `pull`; standalone `export` accepts only `json`, `android`, `apple`, and `compose` |
+| Binary export needed | Use `export --format=xlsx --language=en --output=strings.xlsx` for one file, or configure a `pull` for several files |
 | Existing destination rejected | Review file and use deliberate adoption with `--force` |
 | Pull appears to wait | Another process may hold the per-config or cache lock; lock-file presence is not proof |
 | Offline cache miss | Cache location, selected requests, saved language expansion, intact single completed set |

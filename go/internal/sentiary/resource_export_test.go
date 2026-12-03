@@ -3,11 +3,14 @@ package sentiary
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MateeDevs/sentiary-tools/go/internal/download"
 )
@@ -15,38 +18,50 @@ import (
 func TestResourceExportPostsValuesAndPreservesBytes(t *testing.T) {
 	content := []byte{0, 255, 10}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/batch/project/export/resources" || r.URL.RawQuery != "" || r.Header.Get("Content-Type") != "application/json" || r.Header.Get("If-None-Match") != `W/"old"` {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/batch/project/export" || r.URL.RawQuery != "" || r.Header.Get("Content-Type") != "application/json" || r.Header.Get("If-None-Match") != "" {
 			t.Errorf("incorrect request: %+v", r)
 		}
-		var body struct {
-			IncludeEmpty bool     `json:"includeEmptyTranslations"`
-			Format       string   `json:"format"`
-			Languages    []string `json:"languages"`
-			Keys         []string `json:"keys"`
-			Required     []string `json:"requiredKeys"`
-			Plurals      []string `json:"pluralBases"`
+		var batch struct {
+			Files []struct {
+				ID             string   `json:"id"`
+				IncludeMissing bool     `json:"includeMissingTranslations"`
+				Format         string   `json:"format"`
+				Languages      []string `json:"languages"`
+				Keys           []string `json:"keys"`
+				Required       []string `json:"requiredKeys"`
+				Plurals        []string `json:"pluralBases"`
+			} `json:"files"`
 		}
 		decoder := json.NewDecoder(r.Body)
 		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&body); err != nil {
+		if err := decoder.Decode(&batch); err != nil {
 			t.Error(err)
 		}
+		if len(batch.Files) != 1 || batch.Files[0].ID != "file" {
+			t.Fatal("expected standalone file")
+		}
+		body := batch.Files[0]
 		if body.Format != "android" || !reflect.DeepEqual(body.Keys, []string{"count"}) || !reflect.DeepEqual(body.Required, body.Keys) || !reflect.DeepEqual(body.Plurals, body.Keys) {
 			t.Errorf("wrong payload: %+v", body)
 		}
-		_, _ = w.Write(content)
+		writer := multipart.NewWriter(w)
+		w.Header().Set("Content-Type", writer.FormDataContentType())
+		f, _ := writer.CreateFormFile("file", "export.bin")
+		_, _ = f.Write(content)
+		_ = writer.WriteField("manifest", `{"successes":["file"],"errors":{}}`)
+		_ = writer.Close()
 	}))
 	defer server.Close()
 	keys := []string{"count"}
 	repo := NewDownloadRepository(Config{BaseURL: server.URL}, server.Client())
-	response, err := repo.ConditionalExport(context.Background(), download.Project{ID: "project", APIKey: "key"}, download.File{
+	response, err := repo.ExportFiles(context.Background(), download.Project{ID: "project", APIKey: "key"}, map[string]download.File{"file": {
 		Format: "android", Layout: download.PerLanguage, Languages: []string{"en"},
 		Options: download.ExportOptions{Keys: &keys, RequiredKeys: keys, PluralBases: keys},
-	}, `W/"old"`)
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(content, response.Content) {
+	if !reflect.DeepEqual(content, response["file"]) {
 		t.Fatal("server bytes changed")
 	}
 }
@@ -64,14 +79,14 @@ func TestResourceExportFailureDoesNotFallback(t *testing.T) {
 			calls := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls++
-				if r.Method != http.MethodPost || r.URL.Path != "/api/v1/batch/p/export/resources" {
+				if r.Method != http.MethodPost || r.URL.Path != "/api/v1/batch/p/export" {
 					t.Error("unexpected fallback")
 				}
 				http.Error(w, "resource export endpoint required", http.StatusNotFound)
 			}))
 			defer server.Close()
 			repo := NewDownloadRepository(Config{BaseURL: server.URL}, server.Client())
-			_, err := repo.Export(context.Background(), download.Project{ID: "p", APIKey: "key"}, test.file)
+			_, err := repo.ExportFiles(context.Background(), download.Project{ID: "p", APIKey: "key"}, map[string]download.File{"file": test.file})
 			if err == nil || !strings.Contains(err.Error(), "requires backend POST resource export") {
 				t.Fatalf("unclear unsupported endpoint error: %v", err)
 			}
@@ -82,42 +97,20 @@ func TestResourceExportFailureDoesNotFallback(t *testing.T) {
 	}
 }
 
-func TestDefaultConditionalExportUsesPOSTAndRealRevisionHeaders(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/batch/p/export/resources" || r.URL.RawQuery != "" || r.Header.Get("If-None-Match") != `W/"stable"` {
-			t.Error("wrong conditional export transport")
+func TestBatchTimeoutAllowsOneBudgetPerFile(t *testing.T) {
+	const perFile = 30 * time.Second
+	stop := errors.New("deadline inspected")
+	httpClient := &http.Client{Timeout: perFile, Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		deadline, ok := r.Context().Deadline()
+		if !ok || time.Until(deadline) <= perFile || time.Until(deadline) > 2*perFile {
+			t.Errorf("unexpected deadline for two files: %v", deadline)
 		}
-		var body struct {
-			Format       string   `json:"format"`
-			Languages    []string `json:"languages"`
-			IncludeEmpty bool     `json:"includeEmptyTranslations"`
-		}
-		decoder := json.NewDecoder(r.Body)
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&body); err != nil {
-			t.Error(err)
-		}
-		if body.Format != "xlsx" || !reflect.DeepEqual(body.Languages, []string{"cs"}) || !body.IncludeEmpty {
-			t.Errorf("wrong default payload: %+v", body)
-		}
-		w.Header().Set("ETag", `W/"stable"`)
-		w.Header().Set("X-Sentiary-Project-Generation", "real-generation")
-		w.Header().Set("X-Sentiary-Data-Revision", "9007199254740993")
-		w.Header().Set("X-Sentiary-Exporter-Version", "real-exporter")
-		w.WriteHeader(http.StatusNotModified)
-	}))
-	defer server.Close()
-	repo := NewDownloadRepository(Config{BaseURL: server.URL}, server.Client())
-	response, err := repo.ConditionalExport(context.Background(), download.Project{ID: "p", APIKey: "secret"}, download.File{
-		Format: "xlsx", Layout: download.PerLanguage, Languages: []string{"cs"}, IncludeEmpty: true,
-	}, `W/"stable"`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !response.NotModified || response.ETag != `W/"stable"` || len(response.Content) != 0 {
-		t.Fatal("incorrect 304 response")
-	}
-	if !response.State.SameRevision(download.State{ProjectGeneration: "real-generation", DataRevision: "9007199254740993", ExporterVersion: "real-exporter"}) {
-		t.Fatal("lost real export state")
+		return nil, stop
+	})}
+	repo := NewDownloadRepository(Config{BaseURL: "https://api.test"}, httpClient)
+	file := download.File{Format: "json", Layout: download.PerLanguage, Languages: []string{"en"}}
+	_, err := repo.ExportFiles(t.Context(), download.Project{ID: "project", APIKey: "key"}, map[string]download.File{"a": file, "b": file})
+	if !errors.Is(err, stop) || httpClient.Timeout != perFile {
+		t.Fatalf("shared timeout = %s, error = %v", httpClient.Timeout, err)
 	}
 }

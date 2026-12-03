@@ -2,7 +2,6 @@ package exportcache
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -14,57 +13,35 @@ import (
 	"github.com/MateeDevs/sentiary-tools/go/internal/download"
 )
 
-func TestStateMetadataOmitsNegotiationAndReadsOldSurplusFields(t *testing.T) {
-	cache, err := Open(t.TempDir(), "https://example.test")
+func TestOldTranslationPolicyCacheDoesNotBlockOrSatisfyPulls(t *testing.T) {
+	directory := t.TempDir()
+	server := "https://example.test"
+	legacySets := filepath.Join(directory, download.Digest([]byte(server)), "sets")
+	if err := os.MkdirAll(legacySets, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(legacySets, "old.json"), []byte(`{"Version":2}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cache, err := Open(directory, server)
 	if err != nil {
-		t.Fatal(err)
-	}
-	set := testSet("selection", string([]byte{0, 255, 10}))
-	if err := cache.Publish(set); err != nil {
-		t.Fatal(err)
-	}
-	paths, err := filepath.Glob(filepath.Join(cache.directory, "sets", "*.json"))
-	if err != nil || len(paths) != 1 {
-		t.Fatalf("metadata paths: %v", err)
-	}
-	data, err := os.ReadFile(paths[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bytes.Contains(data, []byte("protocolVersion")) || bytes.Contains(data, []byte("capabilities")) {
-		t.Fatal("new cache contains negotiation metadata")
-	}
-	var metadata map[string]any
-	if err := json.Unmarshal(data, &metadata); err != nil {
-		t.Fatal(err)
-	}
-	state := metadata["Projects"].(map[string]any)["p"].(map[string]any)
-	state["protocolVersion"] = 1
-	state["capabilities"] = []string{"resource-export-v1"}
-	data, err = json.Marshal(metadata)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(paths[0], data, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	sets, err := cache.Read()
-	if err != nil || len(sets) != 1 {
-		t.Fatalf("old state metadata: %v", err)
+	if err != nil || len(sets) != 0 {
+		t.Fatalf("unexpected cached sets: %v, %v", sets, err)
 	}
-	for key, export := range set.Exports {
-		if !sets[0].Exports[key].Valid || !bytes.Equal(export.Content, sets[0].Exports[key].Content) {
-			t.Fatal("old metadata changed cached bytes")
-		}
+	if err := cache.Publish(testSet("selection", "new")); err != nil {
+		t.Fatal(err)
 	}
 }
 
 func testSet(selection, content string) download.Snapshot {
 	request := download.Request{ProjectID: "p", Format: "xlsx", Layout: download.PerLanguage, Languages: []string{"en"}}
 	data := []byte(content)
-	return download.Snapshot{Version: 1, Selection: download.Digest([]byte(selection)), CompletedAt: time.Now().UTC(),
-		Projects: map[string]download.State{"p": {ProjectGeneration: "g", DataRevision: "1", ExporterVersion: "v", Languages: []string{"en"}}},
-		Exports:  map[string]download.CachedExport{request.ID(): {Request: request, Checksum: download.Digest(data), Content: data, ETag: `W/"tag"`, Valid: true}}}
+	return download.Snapshot{Version: download.SnapshotVersion, Selection: download.Digest([]byte(selection)), CompletedAt: time.Now().UTC(),
+		Projects: map[string]download.State{"p": {Languages: []string{"en"}}},
+		Exports:  map[string]download.CachedExport{request.ID(): {Request: request, Checksum: download.Digest(data), Content: data, Valid: true}}}
 }
 func TestCacheNormalizesServerAndKeepsBinaryContent(t *testing.T) {
 	directory := t.TempDir()
@@ -213,14 +190,15 @@ func TestExplicitCacheDirectoryOverridesEnvironment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if filepath.Dir(cache.directory) != explicit {
+	suffix := filepath.Join(download.Digest([]byte("https://example.test")), fmt.Sprintf("v%d", download.SnapshotVersion))
+	if cache.directory != filepath.Join(explicit, suffix) {
 		t.Fatal("explicit cache directory did not win")
 	}
 	implicit, err := Open("", "https://example.test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if filepath.Dir(implicit.directory) != environment {
+	if implicit.directory != filepath.Join(environment, suffix) {
 		t.Fatal("environment cache directory ignored")
 	}
 }

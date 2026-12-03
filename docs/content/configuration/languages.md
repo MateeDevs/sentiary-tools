@@ -43,7 +43,7 @@ The Gradle settings plugin can automate these steps for [Android/Compose binding
 
 The `website` output uses a second project and explicitly selects one language. A single user key must have access to both configured projects. Alternatively, remove user-key sources and add appropriate project keys to each project table; do not publish real keys.
 
-`catalog` overrides both source language and language selection for a combined Xcode catalog. It also enables empty translations. `sheet` exports binary XLSX bytes to language-specific files; use `pull` for that format.
+`catalog` overrides both source language and language selection for a combined Xcode catalog. It also includes missing translations as placeholders. `sheet` exports binary XLSX bytes to language-specific files.
 
 ```sh
 sentiary-cli pull --output website --output catalog --output sheet

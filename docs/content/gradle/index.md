@@ -18,7 +18,7 @@ pluginManagement {
     }
 }
 plugins {
-    id("com.sentiary.gradle") version "2.1.0"
+    id("com.sentiary.gradle") version "2.3.0"
 }
 ```
 
@@ -32,8 +32,7 @@ to modules and source sets.
 
 Term selection, required translations, and opt-in Android/Compose plurals also belong
 in [TOML output options](../configuration/reference.md#selection-required-translations-and-plurals).
-Plugin 2.1.0 installs CLI v2.1.0, which supports these fields. The backend must
-support POST resource exports.
+Use plugin 2.3.0 with its managed CLI v2.3.0 and a backend that supports timestamp-based pulls. Upgrade both tools together. Plugin 2.1.0 expects an earlier CLI result format.
 Default resource folders require explicit `locale_map` entries.
 
 ## Resource bindings
@@ -62,7 +61,7 @@ Supply these Gradle project properties with `-P` or `gradle.properties`, not as 
 | Property | Type | Required | Default | Behavior / example |
 | --- | --- | --- | --- | --- |
 | `sentiary.config` | string path | No | Empty | CLI discovery from build root; `-Psentiary.config=config/sentiary.toml` uses that path |
-| `sentiary.cliVersion` | string release tag | No | `v2.1.0` | Managed version; `[A-Za-z0-9][A-Za-z0-9._-]*`; e.g. `-Psentiary.cliVersion=v2.1.0` |
+| `sentiary.cliVersion` | string release tag | No | `v2.3.0` | Managed version; `[A-Za-z0-9][A-Za-z0-9._-]*`; e.g. `-Psentiary.cliVersion=v2.3.0` |
 | `sentiary.cliExecutable` | string path | No | Empty | Overrides managed CLI installation; absolute path or relative to build root, e.g. `-Psentiary.cliExecutable=/path/to/sentiary-cli` |
 
 An executable override takes precedence over `cliVersion`. You are responsible for
@@ -122,7 +121,7 @@ Gradle `--offline` forwards CLI `--offline`. It also needs a complete matching e
 | Android Gradle Plugin | 9.0.0 (compile SDK 36) |
 | Kotlin for consuming projects | 2.3.20 |
 | Compose Multiplatform | 1.10.3 |
-| Sentiary CLI | 2.1.0, integration protocol 1 |
+| Sentiary CLI | 2.3.0, integration protocol 1 |
 
 Use this supported framework combination; other framework versions are not covered by this guide. Configuration Cache and Isolated Projects are supported. Online pulls still run to check freshness when Gradle reuses configuration.
 

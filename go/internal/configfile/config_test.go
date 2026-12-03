@@ -17,7 +17,7 @@ id = "project"
 api_key = "project-secret"
 languages = ["en", "cs"]
 source_language = "en"
-include_empty = true
+include_missing = true
 [outputs.ios]
 project = "app"
 format = "xcstrings"
@@ -48,7 +48,7 @@ func TestOutputInheritsProjectSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	output := config.Outputs["ios"]
-	if !reflect.DeepEqual(output.Languages, []string{"en", "cs"}) || !output.IncludeEmpty || output.SourceLanguage != "en" {
+	if !reflect.DeepEqual(output.Languages, []string{"en", "cs"}) || !output.IncludeMissing || output.SourceLanguage != "en" {
 		t.Fatalf("incorrect inherited output: %+v", output)
 	}
 }
@@ -74,13 +74,13 @@ func TestDocumentedExamplePlansAndroidComposeAndOneCatalog(t *testing.T) {
 func TestExplicitOutputSettingsReplaceDefaults(t *testing.T) {
 	config, err := Load(writeConfig(t, validConfig+`languages = ["cs"]
 source_language = "cs"
-include_empty = false
+include_missing = false
 `), "", userEnvironment(""))
 	if err != nil {
 		t.Fatal(err)
 	}
 	output := config.Outputs["ios"]
-	if !reflect.DeepEqual(output.Languages, []string{"cs"}) || output.IncludeEmpty || output.SourceLanguage != "cs" {
+	if !reflect.DeepEqual(output.Languages, []string{"cs"}) || output.IncludeMissing || output.SourceLanguage != "cs" {
 		t.Fatalf("incorrect overridden output: %+v", output)
 	}
 }
@@ -180,5 +180,49 @@ func TestDiscoveryUsesNearestParentAndExplicitOverride(t *testing.T) {
 	}
 	if _, err := Load(path, child, userEnvironment("")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestMigrateLegacyIncludeEmpty(t *testing.T) {
+	const output = "\n[outputs.ios]\nproject = 'app'\nformat = 'json'\npath = 'include_empty'\ninclude_empty = false\n"
+	for _, test := range []struct{ name, project string }{
+		{"table", "[projects.app]\nFIELD = true # include_empty\nid = 'include_empty'\nlanguages = ['en']"},
+		{"dotted", "projects.app.'FIELD' = true\nprojects.app.id = 'include_empty'\nprojects.app.languages = ['en']"},
+		{"inline", "projects = { app = { FIELD = true, id = 'include_empty', languages = ['en'] } }"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			template := strings.ReplaceAll("config_version = 1\n"+test.project+output, "\n", "\r\n")
+			data := strings.Replace(template, "FIELD", "include_empty", 1)
+			path := writeConfig(t, data)
+			cfg, err := LoadForPull(path, "", nil, true, true)
+			if err != nil || cfg.Outputs["ios"].IncludeMissing {
+				t.Fatalf("unexpected preview: %v", err)
+			}
+			before, err := os.ReadFile(path)
+			if err != nil || string(before) != data {
+				t.Fatal("preview edited config")
+			}
+			if _, err := LoadOffline(path, ""); err != nil {
+				t.Fatal(err)
+			}
+			want := strings.Replace(template, "FIELD", "include_missing", 1)
+			want = strings.Replace(want, "include_empty = false", "include_missing = false", 1)
+			after, err := os.ReadFile(path)
+			if err != nil || string(after) != want {
+				t.Fatal("migration changed unrelated bytes or missed a setting")
+			}
+		})
+	}
+}
+
+func TestMigrationRejectsConflictingKeysWithoutEditing(t *testing.T) {
+	data := strings.Replace(validConfig, "include_missing = true", "include_empty = false\ninclude_missing = true", 1)
+	path := writeConfig(t, data)
+	if _, err := LoadOffline(path, ""); err == nil {
+		t.Fatal("accepted conflicting settings")
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || string(after) != data {
+		t.Fatal("modified ambiguous config")
 	}
 }

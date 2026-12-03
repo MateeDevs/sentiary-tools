@@ -10,119 +10,152 @@ import (
 
 type memoryCache struct {
 	sets []Snapshot
-	fail bool
 }
 
 func (c *memoryCache) Read() ([]Snapshot, error) { return c.sets, nil }
 func (c *memoryCache) Publish(s Snapshot) error {
-	if c.fail {
-		return errors.New("disk full")
-	}
 	c.sets = append([]Snapshot{s}, c.sets...)
 	return nil
+}
+
+func fetchAndPublish(ctx context.Context, cfg Config, selected []string, repo SnapshotRepository, cache *memoryCache) ([]DownloadedFile, error) {
+	files, snapshot, err := FetchSnapshot(ctx, cfg, selected, repo, cache)
+	if err != nil {
+		return nil, err
+	}
+	if err := cache.Publish(snapshot); err != nil {
+		return nil, err
+	}
+	return files, nil
 }
 
 type snapshotRepo struct {
 	state      State
 	calls      int
 	states     int
-	conditions []string
-	export     func(File, string) (ExportResponse, error)
+	stateError error
+	export     func(File) ([]byte, error)
 }
 
 func (r *snapshotRepo) Server() string { return "https://example.test" }
 func (r *snapshotRepo) State(context.Context, Project) (State, error) {
 	r.states++
-	return r.state, nil
+	return r.state, r.stateError
 }
 func (r *snapshotRepo) Languages(context.Context, Project) ([]string, error) {
-	return r.state.Languages, nil
+	panic("pull should use batch info for languages")
 }
-func (r *snapshotRepo) Export(context.Context, Project, File) ([]byte, error) { panic("legacy export") }
-func (r *snapshotRepo) ConditionalExport(_ context.Context, _ Project, f File, etag string) (ExportResponse, error) {
-	r.calls++
-	r.conditions = append(r.conditions, etag)
-	if r.export != nil {
-		return r.export(f, etag)
+func (r *snapshotRepo) ExportFiles(ctx context.Context, project Project, files map[string]File) (map[string][]byte, error) {
+	contents := map[string][]byte{}
+	for id, file := range files {
+		data, err := r.Export(ctx, project, file)
+		if err != nil {
+			return nil, err
+		}
+		contents[id] = data
 	}
-	return ExportResponse{Content: []byte{0, 255, 1}, ETag: `W/"tag"`, State: r.state, NotModified: etag != ""}, nil
-}
-func newSnapshotRepo() *snapshotRepo {
-	return &snapshotRepo{state: State{ProjectGeneration: "generation", DataRevision: "1", ExporterVersion: "version", Languages: []string{"en", "cs"}}}
+	return contents, nil
 }
 
-func TestUnchangedOnlineUsesETagAndRestoresBinary(t *testing.T) {
-	cache := &memoryCache{}
-	repo := newSnapshotRepo()
-	ctx := context.Background()
-	first, err := FetchSnapshot(ctx, config(), nil, repo, cache)
-	if err != nil {
-		t.Fatal(err)
+func (r *snapshotRepo) Export(_ context.Context, _ Project, file File) ([]byte, error) {
+	r.calls++
+	if r.export != nil {
+		return r.export(file)
 	}
-	second, err := FetchSnapshot(ctx, config(), nil, repo, cache)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(first, second) || !reflect.DeepEqual(repo.conditions, []string{"", `W/"tag"`}) {
-		t.Fatalf("incorrect conditional restoration: %+v", repo.conditions)
-	}
+	return []byte{0, 255, 1}, nil
 }
-func TestProjectStateChangeReexpandsWildcard(t *testing.T) {
-	cache := &memoryCache{}
+func newSnapshotRepo() *snapshotRepo {
+	modified := time.Date(2026, 1, 1, 0, 0, 0, 123456000, time.UTC)
+	return &snapshotRepo{state: State{TermsLastModified: &modified, Languages: []string{"en", "cs"}}}
+}
+
+func TestEditDuringExportRefreshesOnNextPull(t *testing.T) {
 	repo := newSnapshotRepo()
+	cache := &memoryCache{}
 	cfg := config()
 	out := cfg.Outputs["ios"]
 	out.AllLanguages = true
 	out.Languages = nil
 	cfg.Outputs["ios"] = out
-	repo.export = func(f File, _ string) (ExportResponse, error) {
-		if repo.calls == 1 {
-			repo.state.DataRevision = "2"
-			repo.state.Languages = []string{"en", "cs", "de"}
-		}
-		return ExportResponse{Content: []byte("new"), ETag: "tag", State: repo.state}, nil
+	original := *repo.state.TermsLastModified
+	repo.export = func(File) ([]byte, error) {
+		changed := original.Add(time.Microsecond)
+		repo.state.TermsLastModified = &changed
+		repo.state.Languages = []string{"en", "cs", "de"}
+		return []byte("export"), nil
 	}
-	files, err := FetchSnapshot(context.Background(), cfg, nil, repo, cache)
+	if _, err := fetchAndPublish(context.Background(), cfg, nil, repo, cache); err != nil {
+		t.Fatal(err)
+	}
+	if repo.states != 1 || repo.calls != 1 || !cache.sets[0].Projects["p"].TermsLastModified.Equal(original) {
+		t.Fatal("pull did not keep its starting timestamp")
+	}
+	files, err := fetchAndPublish(context.Background(), cfg, nil, repo, cache)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if repo.states != 2 || len(files[0].Languages) != 3 || cache.sets[0].Projects["p"].DataRevision != "2" {
-		t.Fatalf("did not retry selection: %+v", files)
+	if repo.states != 2 || repo.calls != 2 || len(files[0].Languages) != 3 {
+		t.Fatalf("edit was missed on next pull: %+v", files)
 	}
 }
-func TestRepeatedStateChangesDoNotPublish(t *testing.T) {
+
+func TestMissingTimestampAlwaysDownloads(t *testing.T) {
 	cache := &memoryCache{}
 	repo := newSnapshotRepo()
-	repo.export = func(File, string) (ExportResponse, error) {
-		s := repo.state
-		s.DataRevision = "999"
-		return ExportResponse{State: s}, nil
+	repo.state.TermsLastModified = nil
+	for range 2 {
+		if _, err := fetchAndPublish(context.Background(), config(), nil, repo, cache); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, err := FetchSnapshot(context.Background(), config(), nil, repo, cache); err == nil {
-		t.Fatal("accepted moving state")
-	}
-	if repo.states != 3 || len(cache.sets) != 0 {
-		t.Fatal("wrong retry/publication behavior")
+	if repo.calls != 2 {
+		t.Fatal("missing timestamp reused an export")
 	}
 }
-func TestCorruptOnlineObjectIsDownloadedWithoutValidator(t *testing.T) {
+
+func TestCorruptOnlineObjectIsDownloadedAgain(t *testing.T) {
 	cache := &memoryCache{}
 	repo := newSnapshotRepo()
 	ctx := context.Background()
-	if _, err := FetchSnapshot(ctx, config(), nil, repo, cache); err != nil {
+	if _, err := fetchAndPublish(ctx, config(), nil, repo, cache); err != nil {
 		t.Fatal(err)
 	}
 	for key, export := range cache.sets[0].Exports {
 		export.Content = []byte("corrupt")
 		cache.sets[0].Exports[key] = export
 	}
-	if _, err := FetchSnapshot(ctx, config(), nil, repo, cache); err != nil {
+	if _, err := fetchAndPublish(ctx, config(), nil, repo, cache); err != nil {
 		t.Fatal(err)
 	}
-	if repo.conditions[1] != "" {
-		t.Fatal("corrupt object sent validator")
+	if repo.calls != 2 {
+		t.Fatal("corrupt cached bytes were used")
 	}
 }
+
+func TestChangedSelectionDownloadsOnlyTheMissingExport(t *testing.T) {
+	cache := &memoryCache{}
+	repo := newSnapshotRepo()
+	cfg := config()
+	second := cfg.Outputs["ios"]
+	second.Format = "json"
+	second.Layout = PerLanguage
+	second.Path = "{language}.json"
+	second.Languages = []string{"en"}
+	cfg.Outputs["android"] = second
+	if _, err := fetchAndPublish(context.Background(), cfg, nil, repo, cache); err != nil {
+		t.Fatal(err)
+	}
+	second.Options.Contexts = []string{"new-selection"}
+	cfg.Outputs["android"] = second
+	repo.calls = 0
+	if _, err := fetchAndPublish(context.Background(), cfg, nil, repo, cache); err != nil {
+		t.Fatal(err)
+	}
+	if repo.calls != 1 {
+		t.Fatalf("expected one new export request, got %d", repo.calls)
+	}
+}
+
 func TestOfflineSubsetIgnoresNamesPathsAndCredentials(t *testing.T) {
 	cache := &memoryCache{}
 	repo := newSnapshotRepo()
@@ -132,7 +165,7 @@ func TestOfflineSubsetIgnoresNamesPathsAndCredentials(t *testing.T) {
 	other.Layout = PerLanguage
 	other.Path = "{language}.json"
 	cfg.Outputs["android"] = other
-	if _, err := FetchSnapshot(context.Background(), cfg, nil, repo, cache); err != nil {
+	if _, err := fetchAndPublish(context.Background(), cfg, nil, repo, cache); err != nil {
 		t.Fatal(err)
 	}
 	moved := config()
@@ -158,7 +191,7 @@ func TestOfflineDoesNotCombineSets(t *testing.T) {
 	out.Path = "{language}.json"
 	cfg.Outputs["android"] = out
 	for _, name := range []string{"ios", "android"} {
-		if _, err := FetchSnapshot(context.Background(), cfg, []string{name}, repo, cache); err != nil {
+		if _, err := fetchAndPublish(context.Background(), cfg, []string{name}, repo, cache); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -170,7 +203,7 @@ func TestOfflineRejectsNewestCorruptCoveringSet(t *testing.T) {
 	cache := &memoryCache{}
 	repo := newSnapshotRepo()
 	ctx := context.Background()
-	if _, err := FetchSnapshot(ctx, config(), nil, repo, cache); err != nil {
+	if _, err := fetchAndPublish(ctx, config(), nil, repo, cache); err != nil {
 		t.Fatal(err)
 	}
 	for key, export := range cache.sets[0].Exports {
@@ -181,29 +214,15 @@ func TestOfflineRejectsNewestCorruptCoveringSet(t *testing.T) {
 		t.Fatal("restored corrupt files")
 	}
 }
-func TestCacheFailureReturnsNoFilesAndPreservesPreviousSet(t *testing.T) {
-	cache := &memoryCache{}
-	repo := newSnapshotRepo()
-	ctx := context.Background()
-	if _, err := FetchSnapshot(ctx, config(), nil, repo, cache); err != nil {
-		t.Fatal(err)
-	}
-	previous := cache.sets[0].CompletedAt
-	cache.fail = true
-	files, err := FetchSnapshot(ctx, config(), nil, repo, cache)
-	if err == nil || files != nil || !cache.sets[0].CompletedAt.Equal(previous) {
-		t.Fatal("failed cache publication changed set")
-	}
-}
 func TestOnlineFailureDoesNotUseCompletedSet(t *testing.T) {
 	cache := &memoryCache{}
 	repo := newSnapshotRepo()
 	ctx := context.Background()
-	if _, err := FetchSnapshot(ctx, config(), nil, repo, cache); err != nil {
+	if _, err := fetchAndPublish(ctx, config(), nil, repo, cache); err != nil {
 		t.Fatal(err)
 	}
-	repo.export = func(File, string) (ExportResponse, error) { return ExportResponse{}, errors.New("unauthorized") }
-	if _, err := FetchSnapshot(ctx, config(), nil, repo, cache); err == nil {
+	repo.stateError = errors.New("unauthorized")
+	if _, err := fetchAndPublish(ctx, config(), nil, repo, cache); err == nil {
 		t.Fatal("fell back offline")
 	}
 }
@@ -215,7 +234,7 @@ func TestOfflineWildcardUsesStoredLanguageList(t *testing.T) {
 	out.AllLanguages = true
 	out.Languages = nil
 	cfg.Outputs["ios"] = out
-	if _, err := FetchSnapshot(context.Background(), cfg, nil, repo, cache); err != nil {
+	if _, err := fetchAndPublish(context.Background(), cfg, nil, repo, cache); err != nil {
 		t.Fatal(err)
 	}
 	cache.sets[0].CompletedAt = time.Now().Add(-365 * 24 * time.Hour)
@@ -237,13 +256,13 @@ func TestPartialDownloadCannotPublishAnySet(t *testing.T) {
 	out.Layout = PerLanguage
 	out.Path = "{language}.json"
 	cfg.Outputs["ios"] = out
-	repo.export = func(File, string) (ExportResponse, error) {
+	repo.export = func(File) ([]byte, error) {
 		if repo.calls == 2 {
-			return ExportResponse{}, errors.New("connection lost")
+			return nil, errors.New("connection lost")
 		}
-		return ExportResponse{Content: []byte("first"), State: repo.state, ETag: "tag"}, nil
+		return []byte("first"), nil
 	}
-	files, err := FetchSnapshot(context.Background(), cfg, nil, repo, cache)
+	files, err := fetchAndPublish(context.Background(), cfg, nil, repo, cache)
 	if err == nil || files != nil || len(cache.sets) != 0 {
 		t.Fatal("partial download escaped as completed set")
 	}

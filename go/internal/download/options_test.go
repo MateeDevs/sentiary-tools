@@ -2,18 +2,16 @@ package download
 
 import (
 	"context"
-	"encoding/json"
 	"reflect"
 	"testing"
 )
 
-func TestLegacyRequestIdentityRemainsByteCompatible(t *testing.T) {
+func TestMissingTranslationPolicyInvalidatesEarlierCache(t *testing.T) {
 	file := File{Project: "app", Format: "json", Layout: PerLanguage, Languages: []string{"en"}}
 	request := RequestFor(config(), file)
 	legacy := []byte(`{"ProjectID":"p","Format":"json","Layout":"per_language","Languages":["en"],"SourceLanguage":"","IncludeEmpty":false}`)
-	if request.ID() != Digest(legacy) {
-		data, _ := json.Marshal(request)
-		t.Fatalf("legacy identity changed: %s", data)
+	if request.ID() == Digest(legacy) {
+		t.Fatal("cached bytes from the old empty-translation policy must be regenerated")
 	}
 }
 
@@ -62,7 +60,7 @@ func TestResourceSnapshotRestoresExactBytesAndRejectsDifferentPolicy(t *testing.
 	keys := []string{"a", "b"}
 	out.Options = ExportOptions{Keys: &keys, RequiredKeys: []string{"a"}}
 	cfg.Outputs["ios"] = out
-	files, err := FetchSnapshot(context.Background(), cfg, nil, repo, cache)
+	files, err := fetchAndPublish(context.Background(), cfg, nil, repo, cache)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +85,7 @@ func TestResourceOptionsDoNotRequireStateNegotiation(t *testing.T) {
 	cfg.Outputs["ios"] = out
 	repo := newSnapshotRepo()
 	cache := &memoryCache{}
-	if _, err := FetchSnapshot(context.Background(), cfg, nil, repo, cache); err != nil {
+	if _, err := fetchAndPublish(context.Background(), cfg, nil, repo, cache); err != nil {
 		t.Fatal(err)
 	}
 	if repo.calls == 0 || len(cache.sets) != 1 {

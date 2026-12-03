@@ -34,7 +34,7 @@ All TOML fields are listed below. Unknown fields, invalid TOML, and unsupported 
 | `api_key` | string or table | No | Literal credential or explicit environment reference; reference table must contain only a string `env` field | `api_key = "PROJECT_KEY"` or `api_key = { env = "SENTIARY_MOBILE_API_KEY" }` |
 | `languages` | array of strings or string `"*"` | Unless each output supplies it | Nonempty unique IDs, or all project languages | `languages = ["en", "cs"]` |
 | `source_language` | string | For combined output unless overridden | No default | `source_language = "en"` |
-| `include_empty` | boolean | No | `false` | `include_empty = false` |
+| `include_missing` | boolean | No | `false` | `include_missing = false` |
 
 ## Output: `[outputs.NAME]`
 
@@ -46,15 +46,17 @@ All TOML fields are listed below. Unknown fields, invalid TOML, and unsupported 
 | `path` | string | Yes | Nonempty destination or template | `path = "build/resources/{locale}/strings.xml"` |
 | `languages` | array of strings or `"*"` | No if project defines it | Replaces project selection in full | `languages = ["en", "cs"]` |
 | `source_language` | string | For combined unless inherited | Replaces project source; ignored for per-language files | `source_language = "en"` |
-| `include_empty` | boolean | No | Replaces project value, including explicit `false` | `include_empty = false` |
+| `include_missing` | boolean | No | Replaces project value, including explicit `false` | `include_missing = false` |
 | `locale_map` | table of string values | When path contains `{locale}` | Empty map; target language ID to path component; no automatic mapping | `locale_map = { en = "values" }` |
 | `language_aliases` | table of string values | No | Empty map; target ID to source language ID; chains allowed | `language_aliases = { en-GB = "en" }` |
 | `keys_file` | string | No | UTF-8 exact-key selection file; an empty file explicitly selects no keys | `keys_file = "localization/keys.txt"` |
 | `contexts` | array of strings | No | Exact, case-sensitive contexts; union with selected keys | `contexts = ["checkout"]` |
-| `required_keys_file` | string | No | Selected keys that need nonblank translations in every target language | `required_keys_file = "localization/required.txt"` |
+| `required_keys_file` | string | No | Selected keys that need saved translations in every target language | `required_keys_file = "localization/required.txt"` |
 | `plural_bases_file` | string | No | Opt-in plural bases for Android/Compose XML only | `plural_bases_file = "localization/plurals.txt"` |
 
-`languages`, `source_language`, and `include_empty` inherit independently from the project. No list or map merging occurs. `locale_map` and `language_aliases` belong only to outputs. Missing languages fail; an empty array is not shorthand for all languages.
+Upgrading from `include_empty`? See the [CLI v2.3.0 migration guide](../getting-started/installation.md#migrating-to-cli-v230).
+
+`languages`, `source_language`, and `include_missing` inherit independently from the project. No list or map merging occurs. `locale_map` and `language_aliases` belong only to outputs. Missing languages fail; an empty array is not shorthand for all languages.
 
 `{language}` expands to the exact selected target ID. `{locale}` expands using that target's locale map entry. No locale normalization happens automatically. IDs such as `cs`, `cs-CZ`, and `cs_CZ` are distinct. Use your project's actual IDs. For Android qualifiers such as `values-en-rGB` or Compose resource qualifiers, supply an explicit map that matches the resource consumer.
 
@@ -99,12 +101,12 @@ There is no default format; set `format` explicitly. All formats default to `per
 
 Only `xcstrings` supports `combined`. That layout creates one catalog for all selected languages. It requires a fixed path, no placeholders, no `locale_map`, no `language_aliases`, and a source language included in the resolved selection. Combined catalogs support plain strings; plurals and device variants are outside the current exporter contract.
 
-`include_empty = false` omits empty translations. For combined catalogs, `true` includes empty localizations with state `new`; it does not invent fallback text. `pull` preserves downloaded bytes, including binary spreadsheet/Gettext exports. Standalone `export` and `import` accept only `json`, `android`, `apple`, and `compose`.
+`include_missing = false` omits missing translations and preserves saved empty strings and whitespace. For combined catalogs, `true` includes missing localizations with state `new`; it does not invent fallback text. `pull` preserves downloaded bytes, including binary spreadsheet/Gettext exports. Standalone `export` accepts the same formats for one language. Standalone `import` accepts `json`, `android`, `apple`, and `compose`.
 
 ## Selection, required translations, and plurals
 
 These four options belong to each output, not the project. They require a backend
-supporting POST resource exports. List paths resolve relative to the directory
+supporting timestamp-based pulls. List paths resolve relative to the directory
 containing `sentiary.toml`, not the current working
 directory. Multiple outputs may reuse one list. Files use UTF-8, one literal key
 per line. Surrounding whitespace is trimmed and blank lines are ignored. There
@@ -118,8 +120,8 @@ exported. An explicitly empty `keys_file` is not shorthand for the full catalog;
 contexts can still select terms. Unknown keys, contexts, or plural bases and an
 empty term selection fail. Contexts must not be blank and are case-sensitive.
 Terms without a context can be selected by key. Required keys do not expand the
-selection. They must exist, be selected, and have nonblank translations in every
-target language. `include_empty = true` does not weaken this rule. Empty required
+selection. They must exist, be selected, and have saved translations in every
+target language. `include_missing = true` does not weaken this rule. Empty required
 and plural files are valid and declare nothing.
 
 For example, in an Android or Compose output:
@@ -138,10 +140,10 @@ selects any member selects the entire group. The entire prefix is reserved:
 `truck_count.description` is an error, as is a plain `truck_count` string.
 Names must match `[a-z_][a-z0-9_]*`; exporters do not rename resources.
 
-Each emitted group needs nonblank `other`. Empty optional groups are omitted
-with `include_empty = false`; nonempty groups without usable `other` fail.
-With `include_empty = true`, an empty `other` still fails. Required plurals need
-`other` in every language, not identical quantity sets. No language fallback is applied.
+Every emitted group needs an `other` quantity. Required plurals need a saved
+`other` in every language, which may be empty. Optional groups with no saved
+translations are omitted when `include_missing = false`. With `include_missing = true`,
+declared missing quantities are emitted as empty placeholders. No language fallback is applied.
 Without plural bases, dotted terms remain ordinary strings. Other string keys retain
 their spelling; the naming restriction above applies only to declared plural bases.
 Structured plural import and Apple plural assembly are not supported.
@@ -164,7 +166,7 @@ formatting arguments. Quantities do not have to contain the same arguments.
 
 ### Download behavior
 
-Configured pulls require a backend supporting POST resource exports. A failed
+Configured pulls require a backend supporting timestamp-based pulls. A failed
 request does not fall back to an unfiltered export. Moving a list file or reordering
 its entries does not invalidate matching cached exports, but changing the selected
 values can.

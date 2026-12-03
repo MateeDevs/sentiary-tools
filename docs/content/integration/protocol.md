@@ -1,6 +1,6 @@
 # CLI integration protocol
 
-This machine interface is separate from ordinary CLI commands and backend export state. The [Gradle settings plugin](../gradle/index.md) uses it for resource bindings.
+This machine interface is separate from ordinary CLI commands and the backend pull API. The [Gradle settings plugin](../gradle/index.md) uses it for resource bindings.
 
 Download the [JSON Schema bundle](schemas.json) for handshake, request, result, and preview shapes. Use a reference such as `schemas.json#/$defs/request`, `#/$defs/result`, `#/$defs/preview`, or `#/$defs/handshake` to select a shape from the bundle. The bundle describes emitted/accepted structure; semantic restrictions below also apply. Paths and digests in examples are illustrative.
 
@@ -16,11 +16,7 @@ sentiary-cli version --json
 
 `version` is a string; `integrationProtocols` is an array of supported integer versions. The current executable advertises `[1]`. Negotiate support before running a request; do not infer it solely from a release version. `--version --json` and `-v --json` also work. Extra version arguments return usage exit 2.
 
-Protocol 1 does not prove backend resource-export support. All configured pulls
-require POST resource export support; a failed request does not fall back to GET. Export
-state supplies generation, revision, exporter version, and languages for consistent
-sets. The Gradle plugin binds and stages final
-server bytes; it does not evaluate selectors or assemble plurals. See the
+The CLI checks authenticated project batch info and reuses verified exports with matching timestamps. For each project with cache misses, one POST downloads all missing exports. The CLI verifies the final manifest before passing the bytes to the plugin. The Gradle plugin stages the final server bytes. See the
 [configuration reference](../configuration/reference.md#selection-required-translations-and-plurals).
 
 ## Request
@@ -59,9 +55,9 @@ On successful non-preview `pull --json`, stdout is:
 `pull --dry-run` emits an array, **not** a result object, even when `--json` is also supplied:
 
 ```json
-[{"output":"android","project":"mobile","format":"android","layout":"per_language","languageIds":["en"],"includeEmptyTranslations":false,"path":"/workspace/android/app/build/generated/sentiary/values/strings.xml"}]
+[{"output":"android","project":"mobile","format":"android","layout":"per_language","languageIds":["en"],"includeMissingTranslations":false,"path":"/workspace/android/app/build/generated/sentiary/values/strings.xml"}]
 ```
 
-Each item has string `output`, project **alias** `project`, string `format`, `layout` (`per_language` or `combined`), string-array `languageIds`, boolean `includeEmptyTranslations`, and absolute string `path`. `sourceLanguageId` is emitted only when nonempty (combined catalogs). Aliases report resolved source IDs in `languageIds`, while the path reflects the target locale.
+Each item has string `output`, project **alias** `project`, string `format`, `layout` (`per_language` or `combined`), string-array `languageIds`, boolean `includeMissingTranslations`, and absolute string `path`. `sourceLanguageId` is emitted only when nonempty (combined catalogs). Aliases report resolved source IDs in `languageIds`, while the path reflects the target locale.
 
 Preview does not write destinations or publish an online completed set. Wildcards/aliases can cause language lookup requests. `--offline --dry-run` resolves from a covering completed set. Root validation applies to both previews and actual results, but a preview is not a check of ownership or future filesystem success.

@@ -115,7 +115,7 @@
           "sourceLanguageId": {
             "type": "string"
           },
-          "includeEmptyTranslations": {
+          "includeMissingTranslations": {
             "type": "boolean"
           },
           "path": {
@@ -128,7 +128,7 @@
           "format",
           "layout",
           "languageIds",
-          "includeEmptyTranslations",
+          "includeMissingTranslations",
           "path"
         ]
       }

@@ -130,24 +130,14 @@ func (app *App) runInit(ctx context.Context, args []string) error {
 				return errors.New("output path is required")
 			}
 			output := map[string]any{"project": alias, "format": format, "layout": layout, "path": path}
-			if layout == string(download.Combined) && capability.Combined {
+			if layout == string(download.Combined) {
 				source, err := ask("Source language ID (must be selected)")
 				if err != nil {
 					return err
 				}
-				if source == "" {
-					return errors.New("source language is required")
-				}
-				if ids, ok := selection.([]string); ok {
-					found := false
-					for _, id := range ids {
-						if id == source {
-							found = true
-						}
-					}
-					if !found {
-						return errors.New("source language must be selected")
-					}
+				languages, _ := selection.([]string)
+				if err := capability.ValidateCombined(source, languages); err != nil {
+					return err
 				}
 				output["source_language"] = source
 			}

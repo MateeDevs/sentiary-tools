@@ -3,11 +3,13 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,49 +22,50 @@ func (function roundTripFunc) RoundTrip(request *http.Request) (*http.Response, 
 	return function(request)
 }
 
-func TestExportCommandWritesContent(t *testing.T) {
-	var requestURL *url.URL
-	var authorization string
-	api := newTestAPI(func(request *http.Request) (*http.Response, error) {
-		requestURL = request.URL
-		authorization = request.Header.Get("Authorization")
-		return textResponse(request, `{"hello":"Ahoj"}`), nil
+func TestExportCommandPostsSelectionAndWritesExactBytes(t *testing.T) {
+	content := []byte{0, 255, 1, 13, 10}
+	api := newTestAPI(func(r *http.Request) (*http.Response, error) {
+		return batchFixture(t, r, func(request *http.Request) (*http.Response, error) {
+			if request.Method != http.MethodPost || request.URL.Path != "/api/v1/batch/asdf/export" || request.URL.RawQuery != "" {
+				t.Fatalf("unexpected request: %s %s", request.Method, request.URL)
+			}
+			if request.Header.Get("Authorization") != "Bearer test-key" {
+				t.Fatal("missing export credential")
+			}
+			var body struct {
+				ID             string   `json:"id"`
+				Format         string   `json:"format"`
+				Languages      []string `json:"languages"`
+				IncludeMissing bool     `json:"includeMissingTranslations"`
+			}
+			decoder := json.NewDecoder(request.Body)
+			decoder.DisallowUnknownFields()
+			if err := decoder.Decode(&body); err != nil {
+				t.Fatal(err)
+			}
+			if body.Format != "xlsx" || !slices.Equal(body.Languages, []string{"cs-CZ"}) || !body.IncludeMissing {
+				t.Fatalf("unexpected selection: %+v", body)
+			}
+			return textResponse(request, string(content)), nil
+		})
 	})
-
 	stdout := &bytes.Buffer{}
 	app := New(api)
 	app.Stdout = stdout
 	app.Stderr = io.Discard
-
-	err := app.Run(context.Background(), []string{
-		"export",
-		"--project-id=asdf",
-		"--format=json",
-		"--language=cs-CZ",
-	})
-	if err != nil {
-		t.Fatalf("Run export: %v", err)
+	if err := app.Run(context.Background(), []string{"export", "--project-id=asdf", "--format=XLSX", "--language=cs-CZ", "--include-missing"}); err != nil {
+		t.Fatal(err)
 	}
-	if stdout.String() != `{"hello":"Ahoj"}` {
-		t.Fatalf("Export output = %q", stdout.String())
-	}
-	if requestURL.Path != "/api/v1/batch/asdf/export" {
-		t.Fatalf("Export path = %q", requestURL.Path)
-	}
-	if got := requestURL.Query().Get("format"); got != "json" {
-		t.Fatalf("Export format = %q", got)
-	}
-	if got := requestURL.Query().Get("languageId"); got != "cs-CZ" {
-		t.Fatalf("Export language = %q", got)
-	}
-	if authorization != "Bearer test-key" {
-		t.Fatalf("Authorization = %q", authorization)
+	if !bytes.Equal(stdout.Bytes(), content) {
+		t.Fatalf("incorrect export bytes: %x", stdout.Bytes())
 	}
 }
 
 func TestExportCommandWritesFile(t *testing.T) {
-	api := newTestAPI(func(request *http.Request) (*http.Response, error) {
-		return textResponse(request, "exported content"), nil
+	api := newTestAPI(func(r *http.Request) (*http.Response, error) {
+		return batchFixture(t, r, func(request *http.Request) (*http.Response, error) {
+			return textResponse(request, "exported content"), nil
+		})
 	})
 	app := New(api)
 	app.Stdout = io.Discard
@@ -278,3 +281,86 @@ const cliProjectJSON = `{
 	"name":"App",
 	"membership":{"role":"administrator","permissions":[]}
 }`
+
+func TestStandaloneExportPreservesDestinationOnTruncation(t *testing.T) {
+	for _, destination := range []string{"stdout", "file"} {
+		t.Run(destination, func(t *testing.T) {
+			app := New(newTestAPI(func(r *http.Request) (*http.Response, error) {
+				response := textResponse(r, "--wire\r\nContent-Disposition: form-data; name=\"file\"; filename=\"data\"\r\nContent-Type: application/octet-stream\r\n\r\npartial")
+				response.Header.Set("Content-Type", "multipart/form-data; boundary=wire")
+				return response, nil
+			}))
+			var stdout bytes.Buffer
+			app.Stdout = &stdout
+			app.Stderr = io.Discard
+			args := []string{"export", "--project-id=p", "--format=xlsx", "--language=en"}
+			target := filepath.Join(t.TempDir(), "existing.xlsx")
+			if err := os.WriteFile(target, []byte("existing"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if destination == "file" {
+				args = append(args, "--output="+target)
+			}
+			if err := app.Run(context.Background(), args); err == nil {
+				t.Fatal("truncation accepted")
+			}
+			data, err := os.ReadFile(target)
+			if err != nil || string(data) != "existing" || stdout.Len() != 0 {
+				t.Fatalf("published incomplete export: %q, %q, %v", data, stdout.Bytes(), err)
+			}
+		})
+	}
+}
+
+func TestTranslationWritesDistinguishMissingAndEmptyText(t *testing.T) {
+	const term = "/api/v1/project/p/term"
+	const translation = term + "/t/translation"
+	tests := []struct {
+		name         string
+		args         []string
+		paths        []string
+		text         string
+		errorMessage string
+	}{
+		{name: "add with only language", args: []string{"add", "--name=k", "--language=cs"}, paths: []string{term}},
+		{name: "add empty translation", args: []string{"add", "--name=k", "--language=cs", "--translation="}, paths: []string{term, translation}},
+		{name: "add translation needs language before creating term", args: []string{"add", "--name=k", "--translation="}, errorMessage: "languageId is required"},
+		{name: "set without text", args: []string{"set-translation", "--string-id=t", "--language=cs"}, errorMessage: "text is required"},
+		{name: "set empty", args: []string{"set-translation", "--string-id=t", "--language=cs", "--text="}, paths: []string{translation}},
+		{name: "set whitespace", args: []string{"set-translation", "--string-id=t", "--language=cs", "--text= \t "}, paths: []string{translation}, text: " \t "},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var paths []string
+			api := newTestAPI(func(r *http.Request) (*http.Response, error) {
+				paths = append(paths, r.URL.Path)
+				if r.Method != http.MethodPost {
+					t.Fatalf("unexpected method %s", r.Method)
+				}
+				if r.URL.Path == translation {
+					var body map[string]string
+					if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+						t.Fatal(err)
+					}
+					text, present := body["text"]
+					if !present || text != tc.text || body["languageId"] != "cs" {
+						t.Fatalf("unexpected translation payload: %#v", body)
+					}
+				}
+				return jsonResponse(r, `{"id":"t","name":"k"}`), nil
+			})
+			app := New(api)
+			app.Stdout, app.Stderr = io.Discard, io.Discard
+			err := app.Run(context.Background(), append(tc.args, "--project-id=p"))
+			if tc.errorMessage == "" && err != nil {
+				t.Fatal(err)
+			}
+			if tc.errorMessage != "" && (err == nil || !strings.Contains(err.Error(), tc.errorMessage)) {
+				t.Fatalf("error = %v, want %q", err, tc.errorMessage)
+			}
+			if !slices.Equal(paths, tc.paths) {
+				t.Fatalf("requests = %v, want %v", paths, tc.paths)
+			}
+		})
+	}
+}

@@ -28,15 +28,11 @@ After a successful pull, obsolete owned files for selected outputs are removed. 
 
 Pulls for the same configuration wait for one another. Cancellation stops the wait. A leftover lock file does not prove a pull is running; do not delete it while another pull may be active. Different configs must not manage the same destinations.
 
-All requested exports must succeed before any generated file changes. Individual file replacement is atomic, but the whole pull is not a multi-file transaction. An I/O failure can leave some files updated; inspect affected files before retrying with `--force`.
+All requested exports must succeed before any generated file changes. Individual file replacement is atomic, but the whole pull is not a multi-file transaction. After a successful rollback, retry the pull normally. If the process was interrupted or rollback failed, inspect the affected files before retrying.
 
-Online pulls authenticate and check for updates. A server, access, or download error never silently selects offline data. A completed export set may remain available even if a later destination write fails. Consistency is per project; a pull is not a cross-project transaction or a translation lockfile.
+An online pull requests authenticated batch info once per project using its configured credentials. When the project’s `termsLastModified` timestamp matches the one saved with a valid cached export, the CLI restores the file locally. For each project with missing, changed, or corrupt exports, one request downloads those files together. If any file fails or the response ends early, the previous completed set and destinations remain available. A missing timestamp requires a fresh download. A server or authorization error fails the pull.
 
-Online pulls check for changes and download a consistent set for each project.
-If translations change during a pull, the CLI retries that project up to three
-times. Unchanged exports can reuse cached files, but required-key and selection
-validation still applies. A compatible backend with POST resource export support
-is required; a failed request never switches to an unfiltered export.
+The CLI records the timestamp observed at the start. Edits during a pull may appear in some files. The next online pull sees the newer timestamp and refreshes the files. The CLI publishes the new cache set after writing the destinations and ownership manifest. An output conflict or write failure keeps the last successful set available offline.
 
 ## Cache location and identity
 
@@ -48,7 +44,7 @@ Precedence: `--cache-dir`, then `SENTIARY_CACHE_DIR`, then the OS cache director
 | Linux | `$XDG_CACHE_HOME/sentiary/exports-v1`, otherwise `$HOME/.cache/sentiary/exports-v1` |
 | Windows | `%LocalAppData%\sentiary\exports-v1` |
 
-Cached exports are scoped to the server, project, format, layout, languages, source language, and empty-translation policy. Moving a checkout or renaming outputs can reuse exports. Sets do not expire automatically. Protect cached translation content like generated files; it contains no API keys.
+Cached exports are scoped to the server, project, format, layout, languages, source language, and missing-translation policy. Moving a checkout or renaming outputs can reuse exports. Sets do not expire automatically. Protect cached translation content like generated files; it contains no API keys.
 
 Credential values and source names are not part of export identity. Rotating a key
 or switching [credential sources](reference.md#project-environment-credentials)
@@ -70,19 +66,18 @@ Deleting `build/` does not invalidate a cache set. Restore it with the same conf
 | --- | --- |
 | Untracked or edited destination | Review/back up files; deliberately adopt with `--force` |
 | Case-only owned rename | Move through a distinct destination in a successful pull |
-| Missing export state or POST resource endpoint | Use a backend supporting configured resource exports |
-| Project changed during three attempts | Retry after edits settle |
+| Missing batch info or POST export endpoint | Use a backend supporting timestamp-based pulls |
 | No completed set covers request | Run an online pull for that selection and cache location |
 | Missing/corrupt object | Run online to fetch valid content; do not edit hashes |
 | Corrupt cache metadata | Preserve for diagnosis, choose a fresh cache directory, then pull online |
-| Partial destination write or manifest save | Inspect the affected files; retry with `--force` only after accepting replacements |
+| Interrupted pull or failed rollback | Inspect the affected files and any `.sentiary-backup-*` files before retrying. Use `--force` only after accepting replacements |
 | Invalid ownership manifest | Preserve it and inspect previous owned paths before rebuilding ownership; unrecorded obsolete files cannot be cleaned automatically |
 
-A cache publication failure leaves destinations unchanged and retains the previously published set where possible. A later destination error leaves the completed set available for recovery. See the recovery steps below.
+If writing destinations or publishing the cache fails, the CLI restores the previous files and ownership manifest. A rollback error reports the paths that need manual recovery.
 
 ## CI caching
 
-Choose a cache path explicitly for portable CI. Cache the CLI's exports directory separately from generated `build/` directories. Do not treat a restored cache as proof of current authorization or server freshness; an online pull still authenticates and checks revisions.
+Choose a cache path explicitly for portable CI. Cache the CLI's exports directory separately from generated `build/` directories. Do not treat a restored cache as proof of current authorization or server freshness; an online pull still authenticates and checks the project timestamp.
 
 A GitHub Actions sequence, after installing the CLI and checking out your application's config:
 

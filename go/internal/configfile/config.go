@@ -18,7 +18,7 @@ import (
 type defaults struct {
 	Languages      any     `toml:"languages"`
 	SourceLanguage *string `toml:"source_language"`
-	IncludeEmpty   *bool   `toml:"include_empty"`
+	IncludeMissing *bool   `toml:"include_missing"`
 }
 
 type project struct {
@@ -50,23 +50,51 @@ type document struct {
 // Load discovers a shared config and reads the credentials-only local supplement.
 // Decode errors deliberately omit source snippets, which may contain API keys.
 func Load(filename, directory string, getenv func(string) string) (download.Config, error) {
-	return load(filename, directory, getenv, false)
+	return LoadForPull(filename, directory, getenv, false, false)
 }
 
 // LoadOffline ignores local credentials and permits projects without an API key.
 func LoadOffline(filename, directory string) (download.Config, error) {
-	return load(filename, directory, nil, true)
+	return LoadForPull(filename, directory, nil, true, false)
 }
 
-func load(filename, directory string, getenv func(string) string, offline bool) (download.Config, error) {
+// LoadForPull validates the selected config and persists pending migrations except during dry runs.
+func LoadForPull(filename, directory string, getenv func(string) string, offline, dryRun bool) (download.Config, error) {
 	path, err := discover(filename, directory)
 	if err != nil {
 		return download.Config{}, err
 	}
-	var doc document
-	if err := decode(path, &doc); err != nil {
+	original, err := os.ReadFile(path)
+	if err != nil {
 		return download.Config{}, err
 	}
+	var doc document
+	var migrated []byte
+	if err := decodeBytes(original, &doc); err != nil {
+		var missing *toml.StrictMissingError
+		if !errors.As(err, &missing) {
+			return download.Config{}, fmt.Errorf("invalid TOML or unsupported fields in %s", filepath.Base(path))
+		}
+		migrated, err = migrateIncludeEmpty(original)
+		if err != nil || migrated == nil {
+			return download.Config{}, fmt.Errorf("invalid TOML or unsupported fields in %s", filepath.Base(path))
+		}
+		doc = document{}
+		if decodeBytes(migrated, &doc) != nil {
+			return download.Config{}, fmt.Errorf("invalid TOML or unsupported fields in %s; use only one of include_empty and include_missing per project or output", filepath.Base(path))
+		}
+	}
+	config, err := resolve(path, doc, getenv, offline)
+	if err == nil && !dryRun && migrated != nil {
+		err = saveMigration(path, original, migrated)
+	}
+	if err != nil {
+		return download.Config{}, err
+	}
+	return config, nil
+}
+
+func resolve(path string, doc document, getenv func(string) string, offline bool) (download.Config, error) {
 	if doc.Version != 1 {
 		return download.Config{}, fmt.Errorf("unsupported config_version; expected 1")
 	}
@@ -130,9 +158,9 @@ func load(filename, directory string, getenv func(string) string, offline bool) 
 		if err != nil {
 			return download.Config{}, fmt.Errorf("output %q: %w", name, err)
 		}
-		includeEmpty := parent.IncludeEmpty
-		if raw.IncludeEmpty != nil {
-			includeEmpty = raw.IncludeEmpty
+		includeMissing := parent.IncludeMissing
+		if raw.IncludeMissing != nil {
+			includeMissing = raw.IncludeMissing
 		}
 		source := raw.SourceLanguage
 		if source == nil {
@@ -166,7 +194,7 @@ func load(filename, directory string, getenv func(string) string, offline bool) 
 			options.Keys = &keys
 		}
 		config.Outputs[name] = download.Output{Project: raw.Project, Format: raw.Format, Layout: layout, Options: options,
-			Languages: ids, AllLanguages: all, SourceLanguage: sourceLanguage, IncludeEmpty: includeEmpty != nil && *includeEmpty,
+			Languages: ids, AllLanguages: all, SourceLanguage: sourceLanguage, IncludeMissing: includeMissing != nil && *includeMissing,
 			Path: raw.Path, LocaleMap: localeMap, LanguageAliases: raw.LanguageAliases}
 		if err := download.ValidateOutput(config.Outputs[name]); err != nil {
 			return download.Config{}, fmt.Errorf("output %q: %w", name, err)
@@ -229,10 +257,14 @@ func decode(path string, target any) error {
 	if err != nil {
 		return err
 	}
-	if err := toml.NewDecoder(bytes.NewReader(data)).DisallowUnknownFields().Decode(target); err != nil {
+	if err := decodeBytes(data, target); err != nil {
 		return fmt.Errorf("invalid TOML or unsupported fields in %s", filepath.Base(path))
 	}
 	return nil
+}
+
+func decodeBytes(data []byte, target any) error {
+	return toml.NewDecoder(bytes.NewReader(data)).DisallowUnknownFields().Decode(target)
 }
 
 func discover(filename, directory string) (string, error) {

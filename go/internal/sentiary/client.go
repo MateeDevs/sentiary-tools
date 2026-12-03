@@ -44,49 +44,21 @@ func (c *Client) GetProjectBatchInfo(ctx context.Context, projectID string) (Pro
 		return ProjectBatchInfo{}, err
 	}
 
+	body, err := c.do(ctx, http.MethodGet, endpoint, nil, authAPIKey)
+	if err != nil {
+		return ProjectBatchInfo{}, err
+	}
+	defer body.Close()
+
+	data, err := io.ReadAll(body)
+	if err != nil {
+		return ProjectBatchInfo{}, fmt.Errorf("read project batch info: %w", err)
+	}
 	var output ProjectBatchInfo
-	if err := c.doJSON(ctx, http.MethodGet, endpoint, nil, authAPIKey, &output); err != nil {
+	if err := json.Unmarshal(data, &output); err != nil {
 		return ProjectBatchInfo{}, err
 	}
 	return output, nil
-}
-
-func (c *Client) ExportStrings(ctx context.Context, input ExportInput) (ExportOutput, error) {
-	resolvedProjectID, err := c.projectID(input.ProjectID)
-	if err != nil {
-		return ExportOutput{}, err
-	}
-	format, err := normalizeFormat(input.Format)
-	if err != nil {
-		return ExportOutput{}, err
-	}
-	languageID := strings.TrimSpace(input.LanguageID)
-	if languageID == "" {
-		return ExportOutput{}, errors.New("languageId is required")
-	}
-
-	query := url.Values{}
-	query.Set("languageId", languageID)
-	query.Set("format", format)
-	query.Set("includeEmptyTranslations", fmt.Sprintf("%t", input.IncludeEmptyTranslations))
-
-	endpoint, err := c.endpoint("batch", resolvedProjectID, "export", query)
-	if err != nil {
-		return ExportOutput{}, err
-	}
-
-	content, err := c.doText(ctx, http.MethodGet, endpoint, nil, authAPIKey)
-	if err != nil {
-		return ExportOutput{}, err
-	}
-
-	return ExportOutput{
-		ProjectID:                resolvedProjectID,
-		LanguageID:               languageID,
-		Format:                   format,
-		IncludeEmptyTranslations: input.IncludeEmptyTranslations,
-		Content:                  content,
-	}, nil
 }
 
 func (c *Client) ImportStrings(ctx context.Context, input ImportInput) (ImportResult, error) {
@@ -94,7 +66,7 @@ func (c *Client) ImportStrings(ctx context.Context, input ImportInput) (ImportRe
 	if err != nil {
 		return ImportResult{}, err
 	}
-	format, err := normalizeFormat(input.Format)
+	format, err := normalizeImportFormat(input.Format)
 	if err != nil {
 		return ImportResult{}, err
 	}
@@ -264,6 +236,10 @@ func (c *Client) AddString(ctx context.Context, input AddStringInput) (Term, err
 		return Term{}, errors.New("name is required")
 	}
 
+	if input.Translation != nil && strings.TrimSpace(input.LanguageID) == "" {
+		return Term{}, errors.New("languageId is required for an initial translation")
+	}
+
 	body := map[string]any{
 		"name":        name,
 		"description": optionalString(input.Description),
@@ -279,12 +255,12 @@ func (c *Client) AddString(ctx context.Context, input AddStringInput) (Term, err
 		return Term{}, err
 	}
 
-	if strings.TrimSpace(input.LanguageID) != "" {
+	if input.Translation != nil {
 		return c.SetStringTranslation(ctx, SetTranslationInput{
 			ProjectID:  projectID,
 			StringID:   output.ID,
 			LanguageID: input.LanguageID,
-			Text:       input.Translation,
+			Text:       *input.Translation,
 		})
 	}
 
@@ -421,20 +397,6 @@ func (c *Client) doNoContent(ctx context.Context, method string, endpoint string
 	return responseBody.Close()
 }
 
-func (c *Client) doText(ctx context.Context, method string, endpoint string, body io.Reader, mode authMode) (string, error) {
-	responseBody, err := c.do(ctx, method, endpoint, body, mode)
-	if err != nil {
-		return "", err
-	}
-	defer responseBody.Close()
-
-	data, err := io.ReadAll(responseBody)
-	if err != nil {
-		return "", fmt.Errorf("read response: %w", err)
-	}
-	return string(data), nil
-}
-
 func (c *Client) do(ctx context.Context, method string, endpoint string, body io.Reader, mode authMode) (io.ReadCloser, error) {
 	request, err := http.NewRequestWithContext(ctx, method, endpoint, body)
 	if err != nil {
@@ -526,7 +488,7 @@ func (c *Client) projectAndTermID(projectID string, termID string) (string, stri
 	return resolvedProjectID, resolvedTermID, nil
 }
 
-func normalizeFormat(format string) (string, error) {
+func normalizeImportFormat(format string) (string, error) {
 	normalized := strings.ToLower(strings.TrimSpace(format))
 	switch normalized {
 	case "json", "android", "apple", "compose":

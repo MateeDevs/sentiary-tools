@@ -240,12 +240,16 @@ func (app *App) runAdd(ctx context.Context, args []string) error {
 	description := flags.String("description", "", "String description.")
 	contextValue := flags.String("context", "", "String context.")
 	language := flags.String("language", "", "Language ID for the first translation.")
-	translation := flags.String("translation", "", "First translation text.")
+	translation := flags.String("translation", "", "First translation text. Use --translation= to save an empty string.")
 	if err := app.parse(flags, args); err != nil {
 		return err
 	}
 	if err := require("name", *name); err != nil {
 		return err
+	}
+
+	if !flagProvided(flags, "translation") {
+		translation = nil
 	}
 
 	output, err := app.API.AddString(ctx, sentiary.AddStringInput{
@@ -254,7 +258,7 @@ func (app *App) runAdd(ctx context.Context, args []string) error {
 		Description: *description,
 		Context:     *contextValue,
 		LanguageID:  *language,
-		Translation: *translation,
+		Translation: translation,
 	})
 	if err != nil {
 		return err
@@ -316,7 +320,7 @@ func (app *App) runSetTranslation(ctx context.Context, args []string) error {
 	projectID := flags.String("project-id", "", "Project ID. Uses SENTIARY_PROJECT_ID when empty.")
 	stringID := flags.String("string-id", "", "String ID.")
 	language := flags.String("language", "", "Translation language ID.")
-	text := flags.String("text", "", "Translation text.")
+	text := flags.String("text", "", "Required translation text. Use --text= to save an empty string.")
 	if err := app.parse(flags, args); err != nil {
 		return err
 	}
@@ -325,6 +329,10 @@ func (app *App) runSetTranslation(ctx context.Context, args []string) error {
 	}
 	if err := require("language", *language); err != nil {
 		return err
+	}
+
+	if !flagProvided(flags, "text") {
+		return &UsageError{Message: "text is required"}
 	}
 
 	output, err := app.API.SetStringTranslation(ctx, sentiary.SetTranslationInput{
@@ -382,9 +390,9 @@ func (app *App) runInfo(ctx context.Context, args []string) error {
 func (app *App) runExport(ctx context.Context, args []string) error {
 	flags := app.newFlagSet("export")
 	projectID := flags.String("project-id", "", "Project ID. Uses SENTIARY_PROJECT_ID when empty.")
-	format := flags.String("format", "", "Export format: json, android, apple, or compose.")
+	format := flags.String("format", "", "Localization export format, for example json, android, or xlsx.")
 	language := flags.String("language", "", "Language ID to export.")
-	includeEmpty := flags.Bool("include-empty", false, "Include empty translations.")
+	includeMissing := flags.Bool("include-missing", false, "Include terms without a saved translation.")
 	outputPath := flags.String("output", "-", "Output file. Use - for standard output.")
 	if err := app.parse(flags, args); err != nil {
 		return err
@@ -396,21 +404,21 @@ func (app *App) runExport(ctx context.Context, args []string) error {
 		return err
 	}
 
-	output, err := app.API.ExportStrings(ctx, sentiary.ExportInput{
-		ProjectID:                *projectID,
-		LanguageID:               *language,
-		Format:                   *format,
-		IncludeEmptyTranslations: *includeEmpty,
+	content, err := app.API.ExportStrings(ctx, sentiary.ExportInput{
+		ProjectID:                  *projectID,
+		LanguageID:                 *language,
+		Format:                     *format,
+		IncludeMissingTranslations: *includeMissing,
 	})
 	if err != nil {
 		return err
 	}
 
 	if *outputPath == "" || *outputPath == "-" {
-		_, err = io.WriteString(app.Stdout, output.Content)
+		_, err = app.Stdout.Write(content)
 		return err
 	}
-	if err := app.WriteFile(*outputPath, []byte(output.Content), 0o644); err != nil {
+	if err := app.WriteFile(*outputPath, content, 0o644); err != nil {
 		return fmt.Errorf("write export file: %w", err)
 	}
 	return nil
@@ -470,6 +478,16 @@ func (app *App) newFlagSet(name string) *flag.FlagSet {
 	flags := flag.NewFlagSet(name, flag.ContinueOnError)
 	flags.SetOutput(app.Stderr)
 	return flags
+}
+
+func flagProvided(flags *flag.FlagSet, name string) bool {
+	provided := false
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			provided = true
+		}
+	})
+	return provided
 }
 
 func (app *App) parse(flags *flag.FlagSet, args []string) error {

@@ -34,6 +34,18 @@ func LookupFormat(name string) (Format, bool) {
 	return format, ok
 }
 
+// ValidateCombined checks the source against selected languages once a wildcard has been resolved.
+// A nil selection represents an unresolved wildcard during configuration.
+func (format Format) ValidateCombined(source string, languages []string) error {
+	if !format.Combined {
+		return fmt.Errorf("format does not support combined exports")
+	}
+	if source == "" || (languages != nil && !slices.Contains(languages, source)) {
+		return fmt.Errorf("combined source language must be selected")
+	}
+	return nil
+}
+
 type Project struct {
 	ID     string
 	APIKey string
@@ -47,7 +59,7 @@ type Output struct {
 	Languages       []string
 	AllLanguages    bool
 	SourceLanguage  string
-	IncludeEmpty    bool
+	IncludeMissing  bool
 	Path            string
 	LocaleMap       map[string]string
 	LanguageAliases map[string]string
@@ -65,34 +77,6 @@ type DownloadedFile struct {
 	Content []byte
 }
 
-type Store interface {
-	Validate([]File) error
-	Commit([]DownloadedFile) error
-}
-
-// Pull downloads the complete selection before changing any destination file.
-func Pull(ctx context.Context, config Config, files []File, repository Repository, store Store) error {
-	if err := store.Validate(files); err != nil {
-		return err
-	}
-	downloaded := make([]DownloadedFile, 0, len(files))
-	for _, file := range files {
-		content, err := repository.Export(ctx, config.Projects[file.Project], file)
-		if err != nil {
-			return fmt.Errorf("output %q: download failed: %w", file.Output, err)
-		}
-		downloaded = append(downloaded, DownloadedFile{File: file, Content: content})
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	// Detect edits made while requests were in flight as well.
-	if err := store.Validate(files); err != nil {
-		return err
-	}
-	return store.Commit(downloaded)
-}
-
 // File contains no credentials and can safely be shown in a download preview.
 type File struct {
 	Options        ExportOptions
@@ -102,14 +86,13 @@ type File struct {
 	Layout         Layout
 	Languages      []string
 	SourceLanguage string
-	IncludeEmpty   bool
+	IncludeMissing bool
 	Path           string
 }
 
-// Repository provides project languages and complete exported files.
+// Repository provides the project languages needed to plan output paths.
 type Repository interface {
 	Languages(context.Context, Project) ([]string, error)
-	Export(context.Context, Project, File) ([]byte, error)
 }
 
 // Plan resolves all selected destinations before any export or file write.
@@ -174,10 +157,11 @@ func Plan(ctx context.Context, config Config, selected []string, repository Repo
 		}
 		languages = slices.Sorted(slices.Values(languages))
 		base := File{Output: name, Project: output.Project, Format: output.Format, Layout: output.Layout,
-			Languages: languages, SourceLanguage: output.SourceLanguage, IncludeEmpty: output.IncludeEmpty, Options: output.Options}
+			Languages: languages, SourceLanguage: output.SourceLanguage, IncludeMissing: output.IncludeMissing, Options: output.Options}
 		if output.Layout == Combined {
-			if !slices.Contains(languages, output.SourceLanguage) {
-				return nil, fmt.Errorf("output %q: source_language must be selected", name)
+			format, _ := LookupFormat(output.Format)
+			if err := format.ValidateCombined(output.SourceLanguage, languages); err != nil {
+				return nil, fmt.Errorf("output %q: %w", name, err)
 			}
 			base.Path = resolvePath(config.Directory, output.Path)
 			files = append(files, base)
@@ -300,11 +284,15 @@ func ValidateOutput(output Output) error {
 		}
 	}
 	if output.Layout == Combined {
-		if !format.Combined || output.LocaleMap != nil || output.LanguageAliases != nil || strings.ContainsAny(output.Path, "{}") {
-			return fmt.Errorf("combined output requires a supported format, fixed path, and no locale map or aliases")
+		if output.LocaleMap != nil || output.LanguageAliases != nil || strings.ContainsAny(output.Path, "{}") {
+			return fmt.Errorf("combined output requires a fixed path and no locale map or aliases")
 		}
-		if output.SourceLanguage == "" || (!output.AllLanguages && !slices.Contains(output.Languages, output.SourceLanguage)) {
-			return fmt.Errorf("combined source language must be selected")
+		languages := output.Languages
+		if output.AllLanguages {
+			languages = nil
+		}
+		if err := format.ValidateCombined(output.SourceLanguage, languages); err != nil {
+			return err
 		}
 	}
 	if strings.Contains(output.Path, "{locale}") && !output.AllLanguages {

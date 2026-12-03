@@ -10,42 +10,17 @@ import (
 	"time"
 )
 
-// State identifies one project's export semantics. Revision is decimal, never a JSON number.
+// State records the project metadata observed at the start of a pull.
 type State struct {
-	ProjectGeneration string   `json:"projectGeneration"`
-	DataRevision      string   `json:"dataRevision"`
-	ExporterVersion   string   `json:"exporterVersion"`
-	Languages         []string `json:"languages"`
+	TermsLastModified *time.Time `json:"termsLastModified"`
+	Languages         []string   `json:"languages"`
 }
 
-func (s State) Validate() error {
-	if s.ProjectGeneration == "" || s.ExporterVersion == "" || s.DataRevision == "" {
-		return fmt.Errorf("export state is missing generation, revision, or exporter version")
-	}
-	for _, digit := range s.DataRevision {
-		if digit < '0' || digit > '9' {
-			return fmt.Errorf("invalid export revision")
-		}
-	}
-	return nil
-}
-func (s State) SameRevision(other State) bool {
-	return s.ProjectGeneration == other.ProjectGeneration && s.DataRevision == other.DataRevision && s.ExporterVersion == other.ExporterVersion
-}
-
-type ExportResponse struct {
-	Content     []byte
-	ETag        string
-	State       State
-	NotModified bool
-}
-
-// SnapshotRepository exposes conditional exports without changing legacy export/import commands.
 type SnapshotRepository interface {
 	Repository
+	ExportFiles(context.Context, Project, map[string]File) (map[string][]byte, error)
 	Server() string
 	State(context.Context, Project) (State, error)
-	ConditionalExport(context.Context, Project, File, string) (ExportResponse, error)
 }
 
 // Request excludes credentials, aliases, and output paths.
@@ -55,13 +30,13 @@ type Request struct {
 	Layout         Layout
 	Languages      []string
 	SourceLanguage string
-	IncludeEmpty   bool
+	IncludeMissing bool
 	Options        *ExportOptions `json:",omitempty"`
 }
 
 func RequestFor(config Config, file File) Request {
 	return Request{ProjectID: config.Projects[file.Project].ID, Format: file.Format, Layout: file.Layout,
-		Languages: slices.Sorted(slices.Values(file.Languages)), SourceLanguage: file.SourceLanguage, IncludeEmpty: file.IncludeEmpty,
+		Languages: slices.Sorted(slices.Values(file.Languages)), SourceLanguage: file.SourceLanguage, IncludeMissing: file.IncludeMissing,
 		Options: file.Options.Canonical()}
 }
 func Digest(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }
@@ -70,10 +45,11 @@ func (r Request) ID() string    { data, _ := json.Marshal(r); return Digest(data
 type CachedExport struct {
 	Request  Request
 	Checksum string
-	ETag     string
 	Content  []byte `json:"-"`
 	Valid    bool   `json:"-"`
 }
+
+const SnapshotVersion = 3
 
 type Snapshot struct {
 	Version     int
@@ -83,19 +59,15 @@ type Snapshot struct {
 	Exports     map[string]CachedExport
 }
 
-// SnapshotCache reads and publishes complete sets under short process locks.
+// SnapshotCache reads completed export sets.
 type SnapshotCache interface {
 	Read() ([]Snapshot, error)
-	Publish(Snapshot) error
 }
 
 type statePlanner struct{ states map[string]State }
 
 func (p statePlanner) Languages(_ context.Context, project Project) ([]string, error) {
 	return p.states[project.ID].Languages, nil
-}
-func (statePlanner) Export(context.Context, Project, File) ([]byte, error) {
-	return nil, fmt.Errorf("planner cannot export")
 }
 
 func selectedConfig(config Config, selected []string) (Config, error) {
@@ -129,7 +101,7 @@ func selectionID(config Config) string {
 			source = ""
 		}
 		requests = append(requests, (Request{ProjectID: config.Projects[output.Project].ID, Format: output.Format, Layout: output.Layout,
-			Languages: slices.Sorted(slices.Values(languages)), SourceLanguage: source, IncludeEmpty: output.IncludeEmpty,
+			Languages: slices.Sorted(slices.Values(languages)), SourceLanguage: source, IncludeMissing: output.IncludeMissing,
 			Options: output.Options.Canonical()}).ID())
 	}
 	slices.Sort(requests)
@@ -137,114 +109,100 @@ func selectionID(config Config) string {
 	return Digest(data)
 }
 
-// FetchSnapshot validates every project against one observed state, retrying only that project.
-// It never falls back to offline data on errors. Cache publication precedes destination writes.
-func FetchSnapshot(ctx context.Context, config Config, selected []string, repository SnapshotRepository, cache SnapshotCache) ([]DownloadedFile, error) {
+// FetchSnapshot authenticates selected projects before reusing local export bytes.
+func FetchSnapshot(ctx context.Context, config Config, selected []string, repository SnapshotRepository, cache SnapshotCache) ([]DownloadedFile, Snapshot, error) {
 	config, err := selectedConfig(config, selected)
 	if err != nil {
-		return nil, err
+		return nil, Snapshot{}, err
 	}
 	previous, err := cache.Read()
 	if err != nil {
-		return nil, err
+		return nil, Snapshot{}, err
 	}
-	snapshot := Snapshot{Version: 1, Selection: selectionID(config), Projects: map[string]State{}, Exports: map[string]CachedExport{}}
-	projectOutputs := map[string]map[string]Output{}
-	for name, output := range config.Outputs {
-		id := config.Projects[output.Project].ID
-		if projectOutputs[id] == nil {
-			projectOutputs[id] = map[string]Output{}
-		}
-		projectOutputs[id][name] = output
+
+	snapshot := Snapshot{
+		Version:   SnapshotVersion,
+		Selection: selectionID(config),
+		Projects:  map[string]State{},
+		Exports:   map[string]CachedExport{},
 	}
-	for id, outputs := range projectOutputs {
-		var project Project
-		for _, output := range outputs {
-			project = config.Projects[output.Project]
-			break
+	checked := map[Project]bool{}
+	for _, output := range config.Outputs {
+		project := config.Projects[output.Project]
+		if checked[project] {
+			continue
 		}
-		settled := false
-		for attempt := 0; attempt < 3; attempt++ {
-			state, err := repository.State(ctx, project)
-			if err != nil {
-				return nil, fmt.Errorf("read export state: %w", err)
-			}
-			if err := state.Validate(); err != nil {
-				return nil, err
-			}
-			part := config
-			part.Outputs = outputs
-			files, err := Plan(ctx, part, nil, statePlanner{map[string]State{id: state}})
-			if err != nil {
-				return nil, err
-			}
-			exports := map[string]CachedExport{}
-			changed := false
-			for _, file := range files {
-				request := RequestFor(config, file)
-				key := request.ID()
-				if _, duplicate := exports[key]; duplicate {
-					continue
-				}
-				cached, found := findExport(previous, key)
-				etag := ""
-				if found {
-					etag = cached.ETag
-				}
-				response, err := repository.ConditionalExport(ctx, config.Projects[file.Project], file, etag)
-				if err != nil {
-					return nil, err
-				}
-				if !response.State.SameRevision(state) {
-					changed = true
-					break
-				}
-				if response.ETag == "" {
-					return nil, fmt.Errorf("export response is missing ETag")
-				}
-				content := response.Content
-				if response.NotModified {
-					if !found || etag == "" || response.ETag != etag {
-						return nil, fmt.Errorf("unexpected conditional export response")
-					}
-					content = cached.Content
-				}
-				exports[key] = CachedExport{request, Digest(content), response.ETag, content, true}
-			}
-			if changed {
-				continue
-			}
-			snapshot.Projects[id] = state
-			for key, export := range exports {
-				snapshot.Exports[key] = export
-			}
-			settled = true
-			break
+		state, err := repository.State(ctx, project)
+		if err != nil {
+			return nil, Snapshot{}, fmt.Errorf("read project batch info: %w", err)
 		}
-		if !settled {
-			return nil, fmt.Errorf("project changed during three download attempts")
-		}
+		checked[project] = true
+		snapshot.Projects[project.ID] = state
 	}
+
 	files, err := Plan(ctx, config, nil, statePlanner{snapshot.Projects})
 	if err != nil {
-		return nil, err
+		return nil, Snapshot{}, err
+	}
+	type batch struct {
+		project Project
+		files   map[string]File
+	}
+	missing := map[string]batch{}
+	seen := map[string]bool{}
+	for _, file := range files {
+		project := config.Projects[file.Project]
+		request := RequestFor(config, file)
+		id := request.ID()
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		cached, found := findExport(previous, project.ID, snapshot.Projects[project.ID].TermsLastModified, id)
+		if found {
+			snapshot.Exports[id] = cached
+			continue
+		}
+		group, exists := missing[project.ID]
+		if !exists {
+			group = batch{project: project, files: map[string]File{}}
+			missing[project.ID] = group
+		}
+		group.files[id] = file
+	}
+	for _, group := range missing {
+		contents, err := repository.ExportFiles(ctx, group.project, group.files)
+		if err != nil {
+			return nil, Snapshot{}, err
+		}
+		for id, file := range group.files {
+			content, ok := contents[id]
+			if !ok {
+				return nil, Snapshot{}, fmt.Errorf("missing export for output %q", file.Output)
+			}
+			snapshot.Exports[id] = CachedExport{Request: RequestFor(config, file), Checksum: Digest(content), Content: content, Valid: true}
+		}
 	}
 	downloaded, err := restoreFiles(config, files, snapshot)
 	if err != nil {
-		return nil, err
+		return nil, Snapshot{}, err
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, Snapshot{}, err
 	}
 	snapshot.CompletedAt = time.Now().UTC()
-	if err := cache.Publish(snapshot); err != nil {
-		return nil, fmt.Errorf("publish download set: %w", err)
-	}
-	return downloaded, nil
+	return downloaded, snapshot, nil
 }
 
-func findExport(snapshots []Snapshot, key string) (CachedExport, bool) {
+func findExport(snapshots []Snapshot, projectID string, modified *time.Time, key string) (CachedExport, bool) {
+	if modified == nil {
+		return CachedExport{}, false
+	}
 	for _, snapshot := range snapshots {
+		previous := snapshot.Projects[projectID].TermsLastModified
+		if snapshot.Version != SnapshotVersion || previous == nil || !previous.Equal(*modified) {
+			continue
+		}
 		export, ok := snapshot.Exports[key]
 		if ok && export.Valid && export.Checksum == Digest(export.Content) {
 			return export, true

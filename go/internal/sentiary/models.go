@@ -87,12 +87,12 @@ type GetStringByKeyInput struct {
 }
 
 type AddStringInput struct {
-	ProjectID   string `json:"projectId,omitempty" jsonschema:"Project ID. Optional when SENTIARY_PROJECT_ID is configured."`
-	Name        string `json:"name" jsonschema:"String name/key."`
-	Description string `json:"description,omitempty" jsonschema:"Optional string description."`
-	Context     string `json:"context,omitempty" jsonschema:"Optional string context."`
-	LanguageID  string `json:"languageId,omitempty" jsonschema:"Optional language ID for an initial translation."`
-	Translation string `json:"translation,omitempty" jsonschema:"Optional initial translation text. Requires languageId."`
+	ProjectID   string  `json:"projectId,omitempty" jsonschema:"Project ID. Optional when SENTIARY_PROJECT_ID is configured."`
+	Name        string  `json:"name" jsonschema:"String name/key."`
+	Description string  `json:"description,omitempty" jsonschema:"Optional string description."`
+	Context     string  `json:"context,omitempty" jsonschema:"Optional string context."`
+	LanguageID  string  `json:"languageId,omitempty" jsonschema:"Optional language ID for an initial translation."`
+	Translation *string `json:"translation,omitempty" jsonschema:"Optional initial translation text. Requires languageId."`
 }
 
 type EditStringInput struct {
@@ -124,18 +124,10 @@ type RemoveTranslationInput struct {
 }
 
 type ExportInput struct {
-	ProjectID                string `json:"projectId,omitempty" jsonschema:"Project ID. Optional when SENTIARY_PROJECT_ID is configured."`
-	LanguageID               string `json:"languageId" jsonschema:"Language ID to export, for example en or cs."`
-	Format                   string `json:"format" jsonschema:"Export format: json, android, apple, or compose."`
-	IncludeEmptyTranslations bool   `json:"includeEmptyTranslations,omitempty" jsonschema:"When true, includes terms with empty translations."`
-}
-
-type ExportOutput struct {
-	ProjectID                string `json:"projectId"`
-	LanguageID               string `json:"languageId"`
-	Format                   string `json:"format"`
-	IncludeEmptyTranslations bool   `json:"includeEmptyTranslations"`
-	Content                  string `json:"content"`
+	ProjectID                  string `json:"projectId,omitempty" jsonschema:"Project ID. Optional when SENTIARY_PROJECT_ID is configured."`
+	LanguageID                 string `json:"languageId" jsonschema:"Language ID to export, for example en or cs."`
+	Format                     string `json:"format" jsonschema:"Localization export format."`
+	IncludeMissingTranslations bool   `json:"includeMissingTranslations,omitempty" jsonschema:"When true, includes terms without a saved translation."`
 }
 
 type ImportInput struct {

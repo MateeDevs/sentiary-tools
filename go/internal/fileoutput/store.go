@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/gofrs/flock"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -164,7 +165,7 @@ func (store *Store) validatePath(path string) error {
 	return nil
 }
 
-func (store *Store) Commit(files []download.DownloadedFile) error {
+func (store *Store) Commit(files []download.DownloadedFile, publish func() error) (err error) {
 	next := manifest{}
 	for name, paths := range store.previous {
 		if !store.selectedOutput(name) {
@@ -191,9 +192,35 @@ func (store *Store) Commit(files []download.DownloadedFile) error {
 		}
 		staged[file.Path] = temp
 	}
+	// Keep each previous file on its own filesystem until cache publication succeeds.
+	var backups []outputBackup
+	defer func() {
+		for i := len(backups) - 1; i >= 0; i-- {
+			backup := backups[i]
+			if err != nil {
+				err = errors.Join(err, backup.restore())
+			} else if backup.previous != "" {
+				_ = os.Remove(backup.previous)
+			}
+		}
+	}()
+	replace := func(path, source string) error {
+		backup, err := backupOutput(path)
+		if err != nil {
+			return err
+		}
+		backups = append(backups, backup)
+		if source == "" {
+			if backup.previous == "" {
+				return nil
+			}
+			return os.Remove(path)
+		}
+		return os.Rename(source, path)
+	}
 	for _, file := range files {
-		if err := os.Rename(staged[file.Path], file.Path); err != nil {
-			return fmt.Errorf("replace destination (some files may have changed; retry with --force): %w", err)
+		if err := replace(file.Path, staged[file.Path]); err != nil {
+			return fmt.Errorf("replace destination: %w", err)
 		}
 	}
 	active := map[string]bool{}
@@ -208,7 +235,7 @@ func (store *Store) Commit(files []download.DownloadedFile) error {
 		}
 		for path := range paths {
 			if !active[path] {
-				if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				if err := replace(path, ""); err != nil {
 					return fmt.Errorf("remove obsolete output: %w", err)
 				}
 			}
@@ -223,10 +250,61 @@ func (store *Store) Commit(files []download.DownloadedFile) error {
 		return err
 	}
 	defer os.Remove(temp)
-	if err := os.Rename(temp, store.path); err != nil {
+	if err := replace(store.path, temp); err != nil {
 		return fmt.Errorf("save ownership manifest: %w", err)
 	}
+	if publish != nil {
+		if err := publish(); err != nil {
+			return err
+		}
+	}
 	store.previous = next
+	return nil
+}
+
+type outputBackup struct{ path, previous string }
+
+func backupOutput(path string) (outputBackup, error) {
+	backup := outputBackup{path: path}
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return backup, nil
+	}
+	if err != nil {
+		return backup, err
+	}
+	if !info.Mode().IsRegular() {
+		return backup, fmt.Errorf("expected a regular file at %q", path)
+	}
+	original, err := os.Open(path)
+	if err != nil {
+		return backup, err
+	}
+	defer original.Close()
+	file, err := os.CreateTemp(filepath.Dir(path), ".sentiary-backup-*")
+	if err != nil {
+		return backup, err
+	}
+	_, err = io.Copy(file, original)
+	if err == nil {
+		err = file.Chmod(info.Mode().Perm())
+	}
+	err = errors.Join(err, file.Close())
+	if err != nil {
+		_ = os.Remove(file.Name())
+		return backup, err
+	}
+	backup.previous = file.Name()
+	return backup, nil
+}
+
+func (backup outputBackup) restore() error {
+	if backup.previous != "" {
+		return os.Rename(backup.previous, backup.path)
+	}
+	if err := os.Remove(backup.path); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	return nil
 }
 
