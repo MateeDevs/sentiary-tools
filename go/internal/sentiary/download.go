@@ -105,8 +105,8 @@ func makeExportFile(id string, file download.File) (exportFile, error) {
 	}
 	switch file.Layout {
 	case download.Combined:
-		if !format.Combined || !slices.Contains(file.Languages, file.SourceLanguage) {
-			return exportFile{}, fmt.Errorf("invalid combined export selection")
+		if err := format.ValidateCombined(file.SourceLanguage, file.Languages); err != nil {
+			return exportFile{}, err
 		}
 	case download.PerLanguage:
 		if len(file.Languages) != 1 {

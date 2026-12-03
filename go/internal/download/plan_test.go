@@ -63,6 +63,20 @@ func TestCombinedSourceMustBeSelected(t *testing.T) {
 	}
 }
 
+func TestCombinedWildcardChecksSourceAfterLanguageExpansion(t *testing.T) {
+	cfg := config()
+	output := cfg.Outputs["ios"]
+	output.AllLanguages = true
+	output.Languages = nil
+	cfg.Outputs["ios"] = output
+	if err := ValidateOutput(output); err != nil {
+		t.Fatalf("wildcard should be valid before expansion: %v", err)
+	}
+	if _, err := Plan(context.Background(), cfg, nil, &fakeRepository{languages: []string{"cs"}}); err == nil {
+		t.Fatal("accepted a combined catalog whose source was missing after expansion")
+	}
+}
+
 func TestDestinationCollisionsAreRejected(t *testing.T) {
 	config := config()
 	config.Outputs["other"] = config.Outputs["ios"]
