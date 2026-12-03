@@ -28,7 +28,7 @@ After a successful pull, obsolete owned files for selected outputs are removed. 
 
 Pulls for the same configuration wait for one another. Cancellation stops the wait. A leftover lock file does not prove a pull is running; do not delete it while another pull may be active. Different configs must not manage the same destinations.
 
-All requested exports must succeed before any generated file changes. Individual file replacement is atomic, but the whole pull is not a multi-file transaction. An I/O failure can leave some files updated; inspect affected files before retrying with `--force`.
+All requested exports must succeed before any generated file changes. Individual file replacement is atomic, but the whole pull is not a multi-file transaction. After a successful rollback, retry the pull normally. If the process was interrupted or rollback failed, inspect the affected files before retrying.
 
 An online pull requests authenticated batch info once per project using its configured credentials. When the project’s `termsLastModified` timestamp matches the one saved with a valid cached export, the CLI restores the file locally. For each project with missing, changed, or corrupt exports, one request downloads those files together. If any file fails or the response ends early, the previous completed set and destinations remain available. A missing timestamp requires a fresh download. A server or authorization error fails the pull.
 
