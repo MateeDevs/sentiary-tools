@@ -2,8 +2,10 @@ package sentiary
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -79,5 +81,18 @@ func TestSearchStringsRequiresQuery(t *testing.T) {
 	client := NewClient(Config{}, nil)
 	if _, err := client.SearchStrings(context.Background(), SearchStringsInput{}); err == nil {
 		t.Fatal("Search strings accepted an empty query")
+	}
+}
+
+func TestBatchInfoRejectsTruncatedHTTPResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "3")
+		_, _ = io.WriteString(w, "{}")
+	}))
+	defer server.Close()
+	client := NewClient(Config{BaseURL: server.URL, APIKey: "key"}, server.Client())
+	_, err := client.GetProjectBatchInfo(t.Context(), "project")
+	if !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("expected truncated response error, got %v", err)
 	}
 }

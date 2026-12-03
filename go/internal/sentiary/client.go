@@ -44,8 +44,18 @@ func (c *Client) GetProjectBatchInfo(ctx context.Context, projectID string) (Pro
 		return ProjectBatchInfo{}, err
 	}
 
+	body, err := c.do(ctx, http.MethodGet, endpoint, nil, authAPIKey)
+	if err != nil {
+		return ProjectBatchInfo{}, err
+	}
+	defer body.Close()
+
+	data, err := io.ReadAll(body)
+	if err != nil {
+		return ProjectBatchInfo{}, fmt.Errorf("read project batch info: %w", err)
+	}
 	var output ProjectBatchInfo
-	if err := c.doJSON(ctx, http.MethodGet, endpoint, nil, authAPIKey, &output); err != nil {
+	if err := json.Unmarshal(data, &output); err != nil {
 		return ProjectBatchInfo{}, err
 	}
 	return output, nil
