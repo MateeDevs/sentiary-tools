@@ -17,7 +17,7 @@ func TestExportListsResolveFromConfigOnlineAndOffline(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			config, err := load(path, t.TempDir(), userEnvironment(""), offline)
+			config, err := LoadForPull(path, t.TempDir(), userEnvironment(""), offline, true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -64,7 +64,7 @@ func TestInvalidExportListsFailOnlineAndOffline(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				if _, err := load(path, "", userEnvironment(""), offline); err == nil || !strings.Contains(err.Error(), test.diagnostic) {
+				if _, err := LoadForPull(path, "", userEnvironment(""), offline, true); err == nil || !strings.Contains(err.Error(), test.diagnostic) {
 					t.Fatalf("wrong error: %v", err)
 				}
 			})

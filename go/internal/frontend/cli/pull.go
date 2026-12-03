@@ -42,12 +42,7 @@ func (app *App) runPull(ctx context.Context, args []string) (err error) {
 	if err != nil {
 		return err
 	}
-	var config download.Config
-	if *offline {
-		config, err = configfile.LoadOffline(*configPath, directory)
-	} else {
-		config, err = configfile.Load(*configPath, directory, app.CredentialEnvironment.Get)
-	}
+	config, err := configfile.LoadForPull(*configPath, directory, app.CredentialEnvironment.Get, *offline, *dryRun)
 	if err != nil {
 		return err
 	}

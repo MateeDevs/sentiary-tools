@@ -54,6 +54,8 @@ All TOML fields are listed below. Unknown fields, invalid TOML, and unsupported 
 | `required_keys_file` | string | No | Selected keys that need saved translations in every target language | `required_keys_file = "localization/required.txt"` |
 | `plural_bases_file` | string | No | Opt-in plural bases for Android/Compose XML only | `plural_bases_file = "localization/plurals.txt"` |
 
+Upgrading from `include_empty`? See the [CLI v2.3.0 migration guide](../getting-started/installation.md#migrating-to-cli-v230).
+
 `languages`, `source_language`, and `include_missing` inherit independently from the project. No list or map merging occurs. `locale_map` and `language_aliases` belong only to outputs. Missing languages fail; an empty array is not shorthand for all languages.
 
 `{language}` expands to the exact selected target ID. `{locale}` expands using that target's locale map entry. No locale normalization happens automatically. IDs such as `cs`, `cs-CZ`, and `cs_CZ` are distinct. Use your project's actual IDs. For Android qualifiers such as `values-en-rGB` or Compose resource qualifiers, supply an explicit map that matches the resource consumer.

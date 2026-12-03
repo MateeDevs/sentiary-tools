@@ -90,6 +90,28 @@ func TestPullCombinedUsesOneExportRequestAndSavesExactBytes(t *testing.T) {
 	}
 }
 
+func TestPullMigratesLegacyConfigAfterPreview(t *testing.T) {
+	legacy := catalogConfig + "include_empty = true\n"
+	app, path, _ := pullApp(t, legacy, func(r *http.Request) (*http.Response, error) {
+		return textResponse(r, "catalog"), nil
+	})
+	for _, dryRun := range []bool{true, false} {
+		args := []string{"pull", "--config", path}
+		want := strings.Replace(legacy, "include_empty", "include_missing", 1)
+		if dryRun {
+			args = append(args, "--dry-run")
+			want = legacy
+		}
+		if err := app.Run(t.Context(), args); err != nil {
+			t.Fatal(err)
+		}
+		content, err := os.ReadFile(path)
+		if err != nil || string(content) != want {
+			t.Fatalf("unexpected config after dryRun=%v", dryRun)
+		}
+	}
+}
+
 func TestWarmPullRestoresDeletedFileWithOnlyBatchInfo(t *testing.T) {
 	var requests []string
 	content := string([]byte{0, 255, 1})

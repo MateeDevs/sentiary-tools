@@ -182,3 +182,47 @@ func TestDiscoveryUsesNearestParentAndExplicitOverride(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMigrateLegacyIncludeEmpty(t *testing.T) {
+	const output = "\n[outputs.ios]\nproject = 'app'\nformat = 'json'\npath = 'include_empty'\ninclude_empty = false\n"
+	for _, test := range []struct{ name, project string }{
+		{"table", "[projects.app]\nFIELD = true # include_empty\nid = 'include_empty'\nlanguages = ['en']"},
+		{"dotted", "projects.app.'FIELD' = true\nprojects.app.id = 'include_empty'\nprojects.app.languages = ['en']"},
+		{"inline", "projects = { app = { FIELD = true, id = 'include_empty', languages = ['en'] } }"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			template := strings.ReplaceAll("config_version = 1\n"+test.project+output, "\n", "\r\n")
+			data := strings.Replace(template, "FIELD", "include_empty", 1)
+			path := writeConfig(t, data)
+			cfg, err := LoadForPull(path, "", nil, true, true)
+			if err != nil || cfg.Outputs["ios"].IncludeMissing {
+				t.Fatalf("unexpected preview: %v", err)
+			}
+			before, err := os.ReadFile(path)
+			if err != nil || string(before) != data {
+				t.Fatal("preview edited config")
+			}
+			if _, err := LoadOffline(path, ""); err != nil {
+				t.Fatal(err)
+			}
+			want := strings.Replace(template, "FIELD", "include_missing", 1)
+			want = strings.Replace(want, "include_empty = false", "include_missing = false", 1)
+			after, err := os.ReadFile(path)
+			if err != nil || string(after) != want {
+				t.Fatal("migration changed unrelated bytes or missed a setting")
+			}
+		})
+	}
+}
+
+func TestMigrationRejectsConflictingKeysWithoutEditing(t *testing.T) {
+	data := strings.Replace(validConfig, "include_missing = true", "include_empty = false\ninclude_missing = true", 1)
+	path := writeConfig(t, data)
+	if _, err := LoadOffline(path, ""); err == nil {
+		t.Fatal("accepted conflicting settings")
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || string(after) != data {
+		t.Fatal("modified ambiguous config")
+	}
+}

@@ -161,6 +161,12 @@ jobs:
             Set that variable securely in your shell or CI. Keep keys out of tracked configuration.
             Single-project pulls can also use `SENTIARY_PROJECT_API_KEY`.
 
+            ## Upgrading to v2.3.0
+
+            Replace `--include-empty` with `--include-missing` in export scripts.
+            The next pull renames `include_empty` in your shared TOML automatically.
+            Review and commit the updated file. [Migration guide](https://docs.sentiary.com/getting-started/installation/#migrating-to-cli-v230)
+
             ## Configured pulls
 
             Upgrade the backend and CLI together for timestamp-based pulls. An unchanged

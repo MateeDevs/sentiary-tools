@@ -58,7 +58,7 @@ func TestOfflineNeverReadsCredentialEnvironmentOrLocalSupplement(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(filepath.Dir(path), "sentiary.local.toml"), []byte("invalid TOML [private-secret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	config, err := load(path, "", func(string) string { t.Fatal("offline credential lookup"); return "" }, true)
+	config, err := LoadForPull(path, "", func(string) string { t.Fatal("offline credential lookup"); return "" }, true, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestSharedCredentialStructureValidatedBeforeEnvironmentOnlineAndOffline(t *
 		for _, offline := range []bool{false, true} {
 			t.Run(test.name+map[bool]string{true: " offline", false: " online"}[offline], func(t *testing.T) {
 				path := writeConfig(t, strings.Replace(validConfig, `api_key = "project-secret"`, test.field, 1))
-				_, err := load(path, "", func(string) string { t.Fatal("credential lookup before structural validation"); return "" }, offline)
+				_, err := LoadForPull(path, "", func(string) string { t.Fatal("credential lookup before structural validation"); return "" }, offline, true)
 				if err == nil {
 					t.Fatal("invalid shared structure accepted")
 				}

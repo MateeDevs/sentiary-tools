@@ -71,8 +71,16 @@ After successful interactive `init` or online `pull` commands, the CLI consults 
 
 Automatic checking and prompts are disabled in CI, noninteractive terminals, JSON output, help/version/update commands, offline pulls, and when `SENTIARY_NO_UPDATE=1`. Development and staging builds never self-update. Self-replacement requires a stable official binary with a matching installer-created ownership record. Package-manager/source builds and legacy unmarked installs cannot self-replace; reinstall with the official installer to establish ownership. No update requests elevation. Release downloads are checked against the same release's `SHA256SUMS`; replacement is prepared before touching the old executable.
 
-You can also rerun the installer to replace the binary with the latest release, or specify an existing tag for a reproducible upgrade/downgrade. Neither method migrates your TOML, generated files, or export cache. Check which binary your shell resolves (`command -v sentiary-cli` or `Get-Command sentiary-cli`) if the reported version is unexpected.
+You can also rerun the installer to replace the binary with the latest release, or specify an existing tag for a reproducible upgrade/downgrade. Check which binary your shell resolves (`command -v sentiary-cli` or `Get-Command sentiary-cli`) if the reported version is unexpected.
 
 `version`, `--version`, and `-v` print the version. `version --json` prints the version and supported integration protocols. See [protocol negotiation](../integration/protocol.md#version-handshake).
 
 For local development, see [building the CLI from source](../contributing/documentation.md#build-from-source).
+
+## Migrating to CLI v2.3.0
+
+1. Update scripts that run `sentiary-cli export`. Replace `--include-empty` with `--include-missing`. Saved empty strings and whitespace are always exported. The flag adds placeholders for missing translations.
+2. Run `sentiary-cli pull` in each project. On the first pull after upgrading, the CLI renames `include_empty` to `include_missing` in the selected shared TOML file, keeping each project's default and each output's override. Review and commit the config change. A dry run previews the pull without editing the file.
+3. Run one online pull to populate the new cache before using offline builds. For Gradle builds, upgrade the Sentiary plugin to 2.3.0 as well.
+
+If a project or output defines both key names, keep only `include_missing` with the intended value, then retry.
