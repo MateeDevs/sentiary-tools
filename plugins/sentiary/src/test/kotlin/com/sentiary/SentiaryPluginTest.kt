@@ -333,40 +333,31 @@ class SentiaryPluginTest {
                 expectedKey.get()
             }
             assertTrue(exchange.requestHeaders.getFirst("Authorization") == "Bearer $key", "Incorrect project authorization")
-            if (exchange.requestURI.path.endsWith("/state")) {
+            if (exchange.requestURI.path.endsWith("/info")) {
                 stateRequests.incrementAndGet()
                 val bytes = """
-                    {"projectGeneration":"fixture","dataRevision":"1","exporterVersion":"v1","languages":["en"]}
+                    {"termsLastModified":"2026-01-01T00:00:00.123456Z","languages":["en"]}
                 """.trimIndent()
                     .toByteArray()
                 exchange.sendResponseHeaders(200, bytes.size.toLong())
                 exchange.responseBody.use { it.write(bytes) }
             } else {
                 assertEquals("POST", exchange.requestMethod)
-                assertTrue(exchange.requestURI.path.endsWith("/export/resources"))
+                assertTrue(exchange.requestURI.path.endsWith("/pull"))
                 val request = exchange.requestBody.use { it.readBytes().decodeToString() }
                 assertTrue(!request.contains("capability"), request)
                 if (resourceOptions) {
                     assertTrue(request.contains("\"pluralBases\":[\"truck_count\"]"), request)
                 }
                 exportRequests.incrementAndGet()
-                exchange.responseHeaders.add("ETag", "W/\"fixture\"")
-                exchange.responseHeaders.add("X-Sentiary-Project-Generation", "fixture")
-                exchange.responseHeaders.add("X-Sentiary-Data-Revision", "1")
-                exchange.responseHeaders.add("X-Sentiary-Exporter-Version", "v1")
-                if (exchange.requestHeaders.getFirst("If-None-Match") != null) {
-                    exchange.sendResponseHeaders(304, -1)
-                    exchange.close()
+                val plural = if (resourceOptions) {
+                    "<plurals name=\"truck_count\"><item quantity=\"one\">One truck</item><item quantity=\"other\">%1\$d trucks</item></plurals>"
                 } else {
-                    val plural = if (resourceOptions) {
-                        "<plurals name=\"truck_count\"><item quantity=\"one\">One truck</item><item quantity=\"other\">%1\$d trucks</item></plurals>"
-                    } else {
-                        ""
-                    }
-                    val bytes = "<resources><string name=\"remote\">Actual CLI</string>$plural</resources>".toByteArray()
-                    exchange.sendResponseHeaders(200, bytes.size.toLong())
-                    exchange.responseBody.use { it.write(bytes) }
+                    ""
                 }
+                val bytes = "<resources><string name=\"remote\">Actual CLI</string>$plural</resources>".toByteArray()
+                exchange.sendResponseHeaders(200, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
             }
         }
         server.start()
@@ -397,7 +388,7 @@ class SentiaryPluginTest {
             val repeated = runner(*tasks).withEnvironment(repeatedEnvironment).build()
             assertTrue(repeated.output.contains("Reusing configuration cache"), repeated.output)
             assertEquals(projectCount * 2, stateRequests.get())
-            assertEquals(projectCount * 2, exportRequests.get())
+            assertEquals(projectCount, exportRequests.get())
             assertTrue(!first.output.contains("fixture-environment-secret"))
             assertTrue(!repeated.output.contains("rotated-fixture-secret"))
             directory.resolve(".gradle/configuration-cache").walkTopDown().filter(File::isFile).forEach { file ->

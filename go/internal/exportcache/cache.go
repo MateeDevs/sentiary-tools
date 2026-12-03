@@ -80,13 +80,8 @@ func (c *Cache) metadata() ([]download.Snapshot, error) {
 		if err = json.Unmarshal(content, &snapshot); err != nil {
 			return nil, fmt.Errorf("corrupt cache metadata: %w", err)
 		}
-		if snapshot.Version != 1 || !validHash(snapshot.Selection) || snapshot.CompletedAt.IsZero() {
+		if (snapshot.Version != 1 && snapshot.Version != download.SnapshotVersion) || !validHash(snapshot.Selection) || snapshot.CompletedAt.IsZero() {
 			return nil, fmt.Errorf("invalid cache metadata")
-		}
-		for _, state := range snapshot.Projects {
-			if err := state.Validate(); err != nil {
-				return nil, fmt.Errorf("invalid cache project state: %w", err)
-			}
 		}
 		for key, export := range snapshot.Exports {
 			if key != export.Request.ID() || !validHash(export.Checksum) {
@@ -129,7 +124,7 @@ func (c *Cache) Publish(snapshot download.Snapshot) error {
 		if err != nil {
 			return err
 		}
-		if snapshot.Version != 1 || !validHash(snapshot.Selection) || snapshot.CompletedAt.IsZero() {
+		if snapshot.Version != download.SnapshotVersion || !validHash(snapshot.Selection) || snapshot.CompletedAt.IsZero() {
 			return fmt.Errorf("invalid download set")
 		}
 		for key, export := range snapshot.Exports {

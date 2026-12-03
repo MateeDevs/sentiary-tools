@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/MateeDevs/sentiary-tools/go/internal/download"
 )
@@ -41,48 +42,49 @@ func (repository *DownloadRepository) Server() string {
 
 func (repository *DownloadRepository) State(ctx context.Context, project download.Project) (state download.State, err error) {
 	defer func() { err = redactCredential(err, project.APIKey) }()
-	client := repository.client(project)
-	endpoint, err := client.endpoint("batch", project.ID, "export", "state", nil)
+	info, err := repository.client(project).GetProjectBatchInfo(ctx, project.ID)
 	if err != nil {
 		return state, err
 	}
-	err = client.doJSON(ctx, http.MethodGet, endpoint, nil, authAPIKey, &state)
-	return state, err
+	state.Languages = info.Languages
+	if info.TermsLastModified != nil {
+		modified, err := time.Parse(time.RFC3339Nano, *info.TermsLastModified)
+		if err != nil {
+			return state, fmt.Errorf("invalid termsLastModified: %w", err)
+		}
+		state.TermsLastModified = &modified
+	}
+	return state, nil
 }
 
-func (repository *DownloadRepository) Export(ctx context.Context, project download.Project, file download.File) ([]byte, error) {
-	response, err := repository.ConditionalExport(ctx, project, file, "")
-	return response.Content, err
-}
-
-func (repository *DownloadRepository) ConditionalExport(ctx context.Context, project download.Project, file download.File, etag string) (result download.ExportResponse, err error) {
+func (repository *DownloadRepository) Export(ctx context.Context, project download.Project, file download.File) (content []byte, err error) {
 	defer func() { err = redactCredential(err, project.APIKey) }()
 	if err := file.Options.Validate(file.Format); err != nil {
-		return result, err
+		return nil, err
 	}
 	format, ok := download.LookupFormat(file.Format)
 	if !ok {
-		return result, fmt.Errorf("unsupported export format")
+		return nil, fmt.Errorf("unsupported export format")
 	}
 	if err := download.ValidateLanguages(file.Languages); err != nil {
-		return result, err
+		return nil, err
 	}
 	switch file.Layout {
 	case download.Combined:
 		if !format.Combined || !slices.Contains(file.Languages, file.SourceLanguage) {
-			return result, fmt.Errorf("invalid combined export selection")
+			return nil, fmt.Errorf("invalid combined export selection")
 		}
 	case download.PerLanguage:
 		if len(file.Languages) != 1 {
-			return result, fmt.Errorf("per_language export requires one language")
+			return nil, fmt.Errorf("per_language export requires one language")
 		}
 	default:
-		return result, fmt.Errorf("unsupported export layout")
+		return nil, fmt.Errorf("unsupported export layout")
 	}
 	client := repository.client(project)
-	endpoint, err := client.endpoint("batch", project.ID, "export", "resources", nil)
+	endpoint, err := client.endpoint("batch", project.ID, "pull", nil)
 	if err != nil {
-		return result, err
+		return nil, err
 	}
 	payload := struct {
 		Format         string   `json:"format"`
@@ -97,40 +99,33 @@ func (repository *DownloadRepository) ConditionalExport(ctx context.Context, pro
 	}
 	encoded, encodeErr := json.Marshal(payload)
 	if encodeErr != nil {
-		return result, encodeErr
+		return nil, encodeErr
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(encoded))
 	if err != nil {
-		return result, err
+		return nil, err
 	}
 	if err = client.authorize(request, authAPIKey); err != nil {
-		return result, err
+		return nil, err
 	}
 	request.Header.Set("Content-Type", "application/json")
-	if etag != "" {
-		request.Header.Set("If-None-Match", etag)
-	}
 	response, err := client.http.Do(request)
 	if err != nil {
-		return result, err
+		return nil, err
 	}
 	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusNotModified {
+	if response.StatusCode != http.StatusOK {
 		message, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
 		if response.StatusCode == http.StatusNotFound || response.StatusCode == http.StatusMethodNotAllowed {
-			return result, fmt.Errorf("configured pull requires backend POST resource export support: HTTP %d: %s", response.StatusCode, strings.TrimSpace(string(message)))
+			return nil, fmt.Errorf("configured pull requires backend POST resource export support: HTTP %d: %s", response.StatusCode, strings.TrimSpace(string(message)))
 		}
-		return result, fmt.Errorf("export failed: HTTP %d: %s", response.StatusCode, strings.TrimSpace(string(message)))
+		return nil, fmt.Errorf("export failed: HTTP %d: %s", response.StatusCode, strings.TrimSpace(string(message)))
 	}
-	result.ETag = response.Header.Get("ETag")
-	result.State = download.State{ProjectGeneration: response.Header.Get("X-Sentiary-Project-Generation"),
-		DataRevision: response.Header.Get("X-Sentiary-Data-Revision"), ExporterVersion: response.Header.Get("X-Sentiary-Exporter-Version")}
-	result.NotModified = response.StatusCode == http.StatusNotModified
-	result.Content, err = io.ReadAll(response.Body)
+	content, err = io.ReadAll(response.Body)
 	if err != nil {
-		return result, fmt.Errorf("read export response: %w", err)
+		return nil, fmt.Errorf("read export response: %w", err)
 	}
-	return result, nil
+	return content, nil
 }
 
 type credentialError struct {

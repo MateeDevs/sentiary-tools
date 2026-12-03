@@ -10,11 +10,11 @@ Different configs sharing destinations are not coordinated. Avoid overlapping ow
 
 All requested exports must succeed before any generated destination changes. Files are staged beside their destinations and renamed individually. The manifest is replaced after file writes and obsolete-file cleanup. This is not a multi-file filesystem transaction: an I/O failure can leave some files updated.
 
-## Conditional requests and completed sets
+## Online pulls and completed sets
 
-Online pulls authenticate and request backend `export/state`, then send stored ETags via `If-None-Match` on resource exports. A valid `304` reuses verified bytes. The response generation, data revision, and exporter version must match the observed project state. Each changing project is retried up to three times, then fails. A server/access/download error never silently selects offline data.
+The CLI reads `GET /batch/{projectId}/info` to authenticate and obtain the available languages and `termsLastModified`. It reuses bytes only when their SHA-256 checksum, export request and owning set’s timestamp match. On a miss it sends `POST /batch/{projectId}/pull` with the full export selection. If several outputs request identical bytes, the CLI downloads them once. When project aliases use different credentials for the same project, the CLI authenticates each credential before reusing local files. A formatting-only backend release can leave cached bytes in use until the next project edit.
 
-A completed set is published only after all requested exports are verified and saved as immutable SHA-256 objects. Publication precedes destination validation/writes. A destination conflict can therefore leave a usable completed set. Snapshot consistency is per project; it is not a cross-project transaction or a translation lockfile. A committed intermediate state of a bulk edit may be captured.
+The CLI publishes a completed set after fetching or verifying all its exports. Publication precedes destination writes. A set records the starting timestamp for each project, so an edit during a download invalidates its files on the next online pull. Older completed sets have no timestamp and require a fresh online download. Offline restoration can still use their verified files.
 
 ## Cache location and identity
 

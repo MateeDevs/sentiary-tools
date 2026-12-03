@@ -30,13 +30,9 @@ Pulls for the same configuration wait for one another. Cancellation stops the wa
 
 All requested exports must succeed before any generated file changes. Individual file replacement is atomic, but the whole pull is not a multi-file transaction. An I/O failure can leave some files updated; inspect affected files before retrying with `--force`.
 
-Online pulls authenticate and check for updates. A server, access, or download error never silently selects offline data. A completed export set may remain available even if a later destination write fails. Consistency is per project; a pull is not a cross-project transaction or a translation lockfile.
+An online pull requests authenticated batch info once per project using its configured credentials. When the project’s `termsLastModified` timestamp matches the one saved with a valid cached export, the CLI restores the file locally. It downloads only missing, changed, or corrupt exports. A missing timestamp requires a fresh download. A server or authorization error fails the pull.
 
-Online pulls check for changes and download a consistent set for each project.
-If translations change during a pull, the CLI retries that project up to three
-times. Unchanged exports can reuse cached files, but required-key and selection
-validation still applies. A compatible backend with POST resource export support
-is required; a failed request never switches to an unfiltered export.
+The CLI records the timestamp observed at the start. Edits during a pull may appear in some files. The next online pull sees the newer timestamp and refreshes the files. A completed set may remain available even if a later destination write fails.
 
 ## Cache location and identity
 
@@ -70,8 +66,7 @@ Deleting `build/` does not invalidate a cache set. Restore it with the same conf
 | --- | --- |
 | Untracked or edited destination | Review/back up files; deliberately adopt with `--force` |
 | Case-only owned rename | Move through a distinct destination in a successful pull |
-| Missing export state or POST resource endpoint | Use a backend supporting configured resource exports |
-| Project changed during three attempts | Retry after edits settle |
+| Missing batch info or pull endpoint | Use a backend supporting timestamp-based pulls |
 | No completed set covers request | Run an online pull for that selection and cache location |
 | Missing/corrupt object | Run online to fetch valid content; do not edit hashes |
 | Corrupt cache metadata | Preserve for diagnosis, choose a fresh cache directory, then pull online |
@@ -82,7 +77,7 @@ A cache publication failure leaves destinations unchanged and retains the previo
 
 ## CI caching
 
-Choose a cache path explicitly for portable CI. Cache the CLI's exports directory separately from generated `build/` directories. Do not treat a restored cache as proof of current authorization or server freshness; an online pull still authenticates and checks revisions.
+Choose a cache path explicitly for portable CI. Cache the CLI's exports directory separately from generated `build/` directories. Do not treat a restored cache as proof of current authorization or server freshness; an online pull still authenticates and checks the project timestamp.
 
 A GitHub Actions sequence, after installing the CLI and checking out your application's config:
 

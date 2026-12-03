@@ -48,7 +48,7 @@ rules instead of repeating their priority in each guide.
 | `go/internal/sentiary/config.go`, `client.go`, `client_management.go`, `models.go` | Environment fallbacks, API command format restrictions, required fields, accepted role/filter/order values |
 | `go/internal/configfile/config.go` | [Every TOML field](../configuration/reference.md), inheritance, discovery, unknown-field rejection |
 | `go/internal/download/plan.go` | Format inventory, language selection, alias and path validation |
-| `go/internal/download/snapshot.go`, `go/internal/exportcache/cache.go` | Completed sets, revisions, cache identity, offline and failure semantics |
+| `go/internal/download/snapshot.go`, `go/internal/exportcache/cache.go` | Completed sets, project timestamps, cache identity, offline and failure semantics |
 | `go/internal/fileoutput/store.go` | Ownership, cleanup, locks, adoption, partial-write guarantees |
 | `go/install.sh`, `go/install.ps1`, `.github/workflows/release.yml`, `go/go.mod` | [Installation](../getting-started/installation.md), targets, checksum manifest and toolchain |
 | `go/internal/frontend/cli/integration.go`, preview/result structs in `pull.go` | [Protocol](../integration/protocol.md), downloadable schema bundle |

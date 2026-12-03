@@ -52,14 +52,10 @@ func TestPullProjectEnvironmentCredentialsAndRotation(t *testing.T) {
 					t.Error("incorrect project authorization")
 				}
 				w.Header().Set("Content-Type", "application/json")
-				if strings.HasSuffix(r.URL.Path, "/state") {
-					_, _ = w.Write([]byte(`{"projectGeneration":"generation","dataRevision":"1","exporterVersion":"v1","languages":["en","cs"]}`))
+				if strings.HasSuffix(r.URL.Path, "/info") {
+					_, _ = w.Write([]byte(`{"termsLastModified":"2026-01-01T00:00:00.123456Z","languages":["en","cs"]}`))
 					return
 				}
-				w.Header().Set("ETag", `W/"stable"`)
-				w.Header().Set("X-Sentiary-Project-Generation", "generation")
-				w.Header().Set("X-Sentiary-Data-Revision", "1")
-				w.Header().Set("X-Sentiary-Exporter-Version", "v1")
 				_, _ = w.Write([]byte("exact server bytes"))
 			}))
 			defer server.Close()

@@ -104,7 +104,7 @@ Only `xcstrings` supports `combined`. That layout creates one catalog for all se
 ## Selection, required translations, and plurals
 
 These four options belong to each output, not the project. They require a backend
-supporting POST resource exports. List paths resolve relative to the directory
+supporting timestamp-based pulls. List paths resolve relative to the directory
 containing `sentiary.toml`, not the current working
 directory. Multiple outputs may reuse one list. Files use UTF-8, one literal key
 per line. Surrounding whitespace is trimmed and blank lines are ignored. There
@@ -164,7 +164,7 @@ formatting arguments. Quantities do not have to contain the same arguments.
 
 ### Download behavior
 
-Configured pulls require a backend supporting POST resource exports. A failed
+Configured pulls require a backend supporting timestamp-based pulls. A failed
 request does not fall back to an unfiltered export. Moving a list file or reordering
 its entries does not invalidate matching cached exports, but changing the selected
 values can.

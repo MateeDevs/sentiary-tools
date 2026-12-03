@@ -525,7 +525,7 @@ sentiary-cli pull --output=android --output=compose --dry-run
 | `--force` | true or false; adopt existing files / discard edits | bool; Optional; `false` | `--force=true` |
 | `--output` | Defined output name; omit for all; duplicate selections fail | string list; Optional; `all outputs` | `--output=android` |
 
-For ownership, cache location, conditional requests, cleanup, and failure semantics, see [downloads](../configuration/downloads.md). For machine requests/results see [protocol](../integration/protocol.md). `--dry-run` takes preview output precedence over `--json`.
+For ownership, cache location, project timestamps, cleanup, and failure semantics, see [downloads](../configuration/downloads.md). For machine requests/results see [protocol](../integration/protocol.md). `--dry-run` takes preview output precedence over `--json`.
 
 ## import
 

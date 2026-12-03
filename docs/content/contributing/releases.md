@@ -14,7 +14,7 @@ For Isolated Projects with the matrix Compose version, set `org.jetbrains.compos
 ## Publication checklist
 
 1. Run Go tests/vet, plugin integration tests/lint/validation, and strict documentation builds.
-2. Deploy and verify the backend POST export contract, including validation and conditional responses.
+2. Deploy and verify the backend POST export contract, in staging, including authenticated batch info and reuse on an unchanged pull. Coordinate the production cutover with CLI and plugin availability.
 3. Push the CLI release tag `vX.Y.Z` for the version being published. The release workflow publishes CLI assets, not the plugin.
 4. Verify the published binaries, their version, and `SHA256SUMS`.
 5. Publish the plugin separately using `./plugins/gradlew -p plugins :sentiary:publishPlugins`.
@@ -36,8 +36,8 @@ pluginManagement {
 plugins { id("com.sentiary.gradle") }
 ```
 
-The implementation coordinates are `com.sentiary:sentiary:2.1.0`.
-The plugin marker is `com.sentiary.gradle:com.sentiary.gradle.gradle.plugin:2.1.0`
+The implementation coordinates are `com.sentiary:sentiary:2.3.0`.
+The plugin marker is `com.sentiary.gradle:com.sentiary.gradle.gradle.plugin:2.3.0`
 and references that implementation. From the repository root, generate both POMs
 locally without publishing:
 

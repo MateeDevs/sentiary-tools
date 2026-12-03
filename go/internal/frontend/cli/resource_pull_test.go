@@ -62,6 +62,9 @@ plural_bases_file = "plurals.txt"
 		}
 		original[filename] = string(content)
 	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(path), "keys.txt"), []byte("count\nmore\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	fail = true
 	if err := app.Run(ctx, args); err == nil {
 		t.Fatal("accepted required translation failure")
@@ -71,6 +74,9 @@ plural_bases_file = "plurals.txt"
 		if err != nil || string(content) != expected {
 			t.Fatalf("destination changed after failed pull: %s (%v)", filename, err)
 		}
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(path), "keys.txt"), []byte("count\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 	if err := app.Run(ctx, append(args, "--offline")); err != nil {
 		t.Fatal(err)
