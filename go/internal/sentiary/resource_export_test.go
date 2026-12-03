@@ -3,12 +3,14 @@ package sentiary
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MateeDevs/sentiary-tools/go/internal/download"
 )
@@ -92,5 +94,23 @@ func TestResourceExportFailureDoesNotFallback(t *testing.T) {
 				t.Fatal("retried failed export")
 			}
 		})
+	}
+}
+
+func TestBatchTimeoutAllowsOneBudgetPerFile(t *testing.T) {
+	const perFile = 30 * time.Second
+	stop := errors.New("deadline inspected")
+	httpClient := &http.Client{Timeout: perFile, Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		deadline, ok := r.Context().Deadline()
+		if !ok || time.Until(deadline) <= perFile || time.Until(deadline) > 2*perFile {
+			t.Errorf("unexpected deadline for two files: %v", deadline)
+		}
+		return nil, stop
+	})}
+	repo := NewDownloadRepository(Config{BaseURL: "https://api.test"}, httpClient)
+	file := download.File{Format: "json", Layout: download.PerLanguage, Languages: []string{"en"}}
+	_, err := repo.ExportFiles(t.Context(), download.Project{ID: "project", APIKey: "key"}, map[string]download.File{"a": file, "b": file})
+	if !errors.Is(err, stop) || httpClient.Timeout != perFile {
+		t.Fatalf("shared timeout = %s, error = %v", httpClient.Timeout, err)
 	}
 }

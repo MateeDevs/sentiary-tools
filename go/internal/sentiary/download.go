@@ -60,7 +60,12 @@ func (repository *DownloadRepository) State(ctx context.Context, project downloa
 }
 
 func (repository *DownloadRepository) ExportFiles(ctx context.Context, project download.Project, files map[string]download.File) (map[string][]byte, error) {
-	return repository.client(project).exportFiles(ctx, project.ID, files)
+	client := repository.client(project)
+	// Preserve the per-file time budget when several exports share one HTTP response.
+	batchHTTP := *client.http
+	batchHTTP.Timeout *= time.Duration(len(files))
+	client.http = &batchHTTP
+	return client.exportFiles(ctx, project.ID, files)
 }
 
 func (client *Client) ExportStrings(ctx context.Context, input ExportInput) ([]byte, error) {
