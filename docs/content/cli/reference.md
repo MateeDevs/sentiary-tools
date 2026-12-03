@@ -29,7 +29,7 @@ The HashiCorp `go-envparse` library supports assignments, optional `export`, sin
 
 `SENTIARY_BASE_URL` optionally overrides the default `https://api.sentiary.com` for API commands and online pulls; it also scopes the export cache. All API commands require `SENTIARY_USER_API_KEY`; project commands use `--project-id` then `SENTIARY_PROJECT_ID`. They do not load TOML or project keys. Authorization and project-role requirements are enforced by the API: a user key does not grant access beyond its owner's permissions. `pull` instead uses [TOML credential precedence](../configuration/reference.md#local-supplement-and-credentials). `init`, help, and version need no network credentials; offline pull needs none.
 
-Management and string commands write indented JSON to stdout, including mutations. `export` writes raw text to stdout or its output file; `import` reads a file or all of stdin and writes a JSON import result. `pull` normally prints `Downloaded N file(s).`, `--dry-run` prints a JSON array, and `--json` prints a protocol result. `init` reads line-oriented answers from stdin, sends prompts/redacted preview to stderr, and prints completion to stdout. Help and errors go to stderr. Separate stdout and stderr when scripting.
+Management and string commands write indented JSON to stdout, including mutations. `export` writes raw bytes to stdout or its output file; `import` reads a file or all of stdin and writes a JSON import result. `pull` normally prints `Downloaded N file(s).`, `--dry-run` prints a JSON array, and `--json` prints a protocol result. `init` reads line-oriented answers from stdin, sends prompts/redacted preview to stderr, and prints completion to stdout. Help and errors go to stderr. Separate stdout and stderr when scripting.
 
 Exit `0` means success/help/version; `2` means a CLI usage error (unknown command/flag, missing CLI-required option, unexpected positional argument, invalid version arguments); `1` means another failure, including config, authentication, API, filesystem, cancellation, or init cancellation. Some required values are checked by the API client and therefore produce `1`, not `2`. A nonzero pull has no successful JSON result; check exit status before parsing stdout.
 
@@ -48,7 +48,7 @@ Examples use placeholder IDs and credentials. Commands that create, edit, remove
 | `version`, `--version`, `-v` as command | Command; no version argument | Prints version; optional exact `--json` second argument only | `sentiary-cli version` |
 | `version --json` | Literal switch; optional, off | Not repeatable; no environment fallback | `sentiary-cli version --json` |
 
-The table for each command lists every registered option. Each row lists its type, requirement, default, and example. Options have no environment fallback unless stated. Scalar options use the last supplied value; `pull --output` accumulates selections. Standalone `export` and `import` support `json`, `android`, `apple`, and `compose`. `get` needs exactly one of `--string-id` or `--key`. For `add`, language is optional; when supplied it triggers a second request to create the initial translation. The client ignores `--translation` if language is omitted. A translation failure can leave the new term created. For `edit`, nonempty values update fields; `--clear-description` / `--clear-context` explicitly clear them and take precedence over the corresponding text flags.
+The table for each command lists every registered option. Each row lists its type, requirement, default, and example. Options have no environment fallback unless stated. Scalar options use the last supplied value; `pull --output` accumulates selections. Standalone `export` supports the [configured export formats](../configuration/reference.md) for a single language. Standalone `import` supports `json`, `android`, `apple`, and `compose`. `get` needs exactly one of `--string-id` or `--key`. For `add`, language is optional; when supplied it triggers a second request to create the initial translation. The client ignores `--translation` if language is omitted. A translation failure can leave the new term created. For `edit`, nonempty values update fields; `--clear-description` / `--clear-context` explicitly clear them and take precedence over the corresponding text flags.
 
 ## list-projects
 
@@ -472,7 +472,7 @@ sentiary-cli export --format=json --language=cs --output=strings.json
 | Option | Purpose and accepted values | Type / requirement / default | Example |
 | --- | --- | --- | --- |
 | `--project-id` | Existing project ID; fallback: `SENTIARY_PROJECT_ID` | string; Required after fallback; `""` | `--project-id=PROJECT_ID` |
-| `--format` | json, android, apple, compose (trimmed and case-normalized) | string; Required; `""` | `--format=json` |
+| `--format` | [Export format](../configuration/reference.md), trimmed and case-normalized | string; Required; `""` | `--format=json` |
 | `--language` | Exact API language ID (BCP 47 for project language management) | string; Required; `""` | `--language=cs` |
 | `--include-empty` | true or false | bool; Optional; `false` | `--include-empty=true` |
 | `--output` | File path or - for stdout | string; Optional; `"-"` | `--output=strings.json` |

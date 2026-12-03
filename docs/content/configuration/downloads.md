@@ -66,7 +66,7 @@ Deleting `build/` does not invalidate a cache set. Restore it with the same conf
 | --- | --- |
 | Untracked or edited destination | Review/back up files; deliberately adopt with `--force` |
 | Case-only owned rename | Move through a distinct destination in a successful pull |
-| Missing batch info or pull endpoint | Use a backend supporting timestamp-based pulls |
+| Missing batch info or POST export endpoint | Use a backend supporting timestamp-based pulls |
 | No completed set covers request | Run an online pull for that selection and cache location |
 | Missing/corrupt object | Run online to fetch valid content; do not edit hashes |
 | Corrupt cache metadata | Preserve for diagnosis, choose a fresh cache directory, then pull online |

@@ -343,7 +343,7 @@ class SentiaryPluginTest {
                 exchange.responseBody.use { it.write(bytes) }
             } else {
                 assertEquals("POST", exchange.requestMethod)
-                assertTrue(exchange.requestURI.path.endsWith("/pull"))
+                assertTrue(exchange.requestURI.path.endsWith("/export"))
                 val request = exchange.requestBody.use { it.readBytes().decodeToString() }
                 assertTrue(!request.contains("capability"), request)
                 if (resourceOptions) {

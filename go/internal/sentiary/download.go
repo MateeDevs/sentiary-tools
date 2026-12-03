@@ -14,7 +14,7 @@ import (
 	"github.com/MateeDevs/sentiary-tools/go/internal/download"
 )
 
-// DownloadRepository implements config-based exports without changing the legacy API interface.
+// DownloadRepository supplies project metadata and exports for configured pulls.
 type DownloadRepository struct {
 	config Config
 	http   *http.Client
@@ -57,8 +57,26 @@ func (repository *DownloadRepository) State(ctx context.Context, project downloa
 	return state, nil
 }
 
-func (repository *DownloadRepository) Export(ctx context.Context, project download.Project, file download.File) (content []byte, err error) {
-	defer func() { err = redactCredential(err, project.APIKey) }()
+func (repository *DownloadRepository) Export(ctx context.Context, project download.Project, file download.File) ([]byte, error) {
+	return repository.client(project).export(ctx, project.ID, file)
+}
+
+func (client *Client) ExportStrings(ctx context.Context, input ExportInput) ([]byte, error) {
+	projectID, err := client.projectID(input.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	file := download.File{
+		Format:       strings.ToLower(strings.TrimSpace(input.Format)),
+		Languages:    []string{strings.TrimSpace(input.LanguageID)},
+		Layout:       download.PerLanguage,
+		IncludeEmpty: input.IncludeEmptyTranslations,
+	}
+	return client.export(ctx, projectID, file)
+}
+
+func (client *Client) export(ctx context.Context, projectID string, file download.File) (content []byte, err error) {
+	defer func() { err = redactCredential(err, client.config.APIKey) }()
 	if err := file.Options.Validate(file.Format); err != nil {
 		return nil, err
 	}
@@ -81,8 +99,7 @@ func (repository *DownloadRepository) Export(ctx context.Context, project downlo
 	default:
 		return nil, fmt.Errorf("unsupported export layout")
 	}
-	client := repository.client(project)
-	endpoint, err := client.endpoint("batch", project.ID, "pull", nil)
+	endpoint, err := client.endpoint("batch", projectID, "export", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +134,7 @@ func (repository *DownloadRepository) Export(ctx context.Context, project downlo
 	if response.StatusCode != http.StatusOK {
 		message, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
 		if response.StatusCode == http.StatusNotFound || response.StatusCode == http.StatusMethodNotAllowed {
-			return nil, fmt.Errorf("configured pull requires backend POST resource export support: HTTP %d: %s", response.StatusCode, strings.TrimSpace(string(message)))
+			return nil, fmt.Errorf("export requires backend POST resource export support: HTTP %d: %s", response.StatusCode, strings.TrimSpace(string(message)))
 		}
 		return nil, fmt.Errorf("export failed: HTTP %d: %s", response.StatusCode, strings.TrimSpace(string(message)))
 	}

@@ -62,7 +62,7 @@ Configuration rules:
 - Project `languages`, `source_language`, and `include_empty` can be overridden per output; lists are replaced, not merged. `languages = "*"` selects project languages.
 - Use exact API language IDs from `list-project-languages` or `info`; `cs`, `cs-CZ`, and `cs_CZ` are distinct. Do not infer or normalize IDs.
 - `{language}` uses the target ID. `{locale}` requires an explicit output `locale_map`. `language_aliases` maps target IDs to whole-file source languages, not missing-key fallbacks.
-- `pull` supports more formats than standalone import/export: Android/Compose, Apple, `xcstrings`, `stringsdict`, JSON variants, ARB, Gettext, spreadsheets, and others. Consult the configuration reference for exact tokens.
+- Standalone `export` and configured `pull` support Android/Compose, Apple, `xcstrings`, `stringsdict`, JSON variants, ARB, Gettext, spreadsheets, and others. Consult the configuration reference for exact tokens.
 - Only `xcstrings` supports `layout = "combined"`: use a fixed path, select a `source_language`, and omit locale maps and aliases. Manual catalog edits are not merged.
 - Output-only `keys_file` and `contexts` select a union of exact keys and case-sensitive contexts. `required_keys_file` validates selected translations; it does not expand selection. List files contain one literal key per line, no comments, and no duplicates. Empty `keys_file` does not mean the full catalog.
 - `plural_bases_file` opts into Android/Compose plurals (`count.one`, `count.other`, etc.). Select/require the base, not quantity keys. Every emitted group needs usable `other`; structured plural import and Apple plural assembly are unsupported.
@@ -217,7 +217,7 @@ sentiary-cli import \
   --input="strings.json"
 ```
 
-Standalone export/import formats are only `json`, `android`, `apple`, and `compose`; do not apply this restriction to configured pulls.
+Standalone import accepts `json`, `android`, `apple`, and `compose`. Standalone export supports one language in any configured export format, including binary files.
 
 Before an import, inspect the input file and confirm its format and language. Preserve placeholders, escapes, newlines, and message syntax.
 

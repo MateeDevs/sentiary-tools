@@ -31,6 +31,6 @@ type API interface {
 	SetStringTranslation(context.Context, SetTranslationInput) (Term, error)
 	RemoveStringTranslation(context.Context, RemoveTranslationInput) (Term, error)
 	GetProjectBatchInfo(context.Context, string) (ProjectBatchInfo, error)
-	ExportStrings(context.Context, ExportInput) (ExportOutput, error)
+	ExportStrings(context.Context, ExportInput) ([]byte, error)
 	ImportStrings(context.Context, ImportInput) (ImportResult, error)
 }

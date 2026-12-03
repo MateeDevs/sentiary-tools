@@ -3,11 +3,13 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,43 +22,39 @@ func (function roundTripFunc) RoundTrip(request *http.Request) (*http.Response, 
 	return function(request)
 }
 
-func TestExportCommandWritesContent(t *testing.T) {
-	var requestURL *url.URL
-	var authorization string
+func TestExportCommandPostsSelectionAndWritesExactBytes(t *testing.T) {
+	content := []byte{0, 255, 1, 13, 10}
 	api := newTestAPI(func(request *http.Request) (*http.Response, error) {
-		requestURL = request.URL
-		authorization = request.Header.Get("Authorization")
-		return textResponse(request, `{"hello":"Ahoj"}`), nil
+		if request.Method != http.MethodPost || request.URL.Path != "/api/v1/batch/asdf/export" || request.URL.RawQuery != "" {
+			t.Fatalf("unexpected request: %s %s", request.Method, request.URL)
+		}
+		if request.Header.Get("Authorization") != "Bearer test-key" {
+			t.Fatal("missing export credential")
+		}
+		var body struct {
+			Format       string   `json:"format"`
+			Languages    []string `json:"languages"`
+			IncludeEmpty bool     `json:"includeEmptyTranslations"`
+		}
+		decoder := json.NewDecoder(request.Body)
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if body.Format != "xlsx" || !slices.Equal(body.Languages, []string{"cs-CZ"}) || !body.IncludeEmpty {
+			t.Fatalf("unexpected selection: %+v", body)
+		}
+		return textResponse(request, string(content)), nil
 	})
-
 	stdout := &bytes.Buffer{}
 	app := New(api)
 	app.Stdout = stdout
 	app.Stderr = io.Discard
-
-	err := app.Run(context.Background(), []string{
-		"export",
-		"--project-id=asdf",
-		"--format=json",
-		"--language=cs-CZ",
-	})
-	if err != nil {
-		t.Fatalf("Run export: %v", err)
+	if err := app.Run(context.Background(), []string{"export", "--project-id=asdf", "--format=XLSX", "--language=cs-CZ", "--include-empty"}); err != nil {
+		t.Fatal(err)
 	}
-	if stdout.String() != `{"hello":"Ahoj"}` {
-		t.Fatalf("Export output = %q", stdout.String())
-	}
-	if requestURL.Path != "/api/v1/batch/asdf/export" {
-		t.Fatalf("Export path = %q", requestURL.Path)
-	}
-	if got := requestURL.Query().Get("format"); got != "json" {
-		t.Fatalf("Export format = %q", got)
-	}
-	if got := requestURL.Query().Get("languageId"); got != "cs-CZ" {
-		t.Fatalf("Export language = %q", got)
-	}
-	if authorization != "Bearer test-key" {
-		t.Fatalf("Authorization = %q", authorization)
+	if !bytes.Equal(stdout.Bytes(), content) {
+		t.Fatalf("incorrect export bytes: %x", stdout.Bytes())
 	}
 }
 

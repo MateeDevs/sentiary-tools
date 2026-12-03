@@ -62,7 +62,7 @@ func TestPullCombinedUsesOneExportRequestAndSavesExactBytes(t *testing.T) {
 	content := "{\"sourceLanguage\":\"en\",\"strings\":{\"hello\":\"Ahoj 👋\"}}"
 	app, path, _ := pullApp(t, catalogConfig, func(request *http.Request) (*http.Response, error) {
 		calls++
-		if request.Method != http.MethodPost || request.URL.Path != "/api/v1/batch/mobile-project/pull" || request.URL.RawQuery != "" {
+		if request.Method != http.MethodPost || request.URL.Path != "/api/v1/batch/mobile-project/export" || request.URL.RawQuery != "" {
 			t.Fatalf("wrong endpoint: %s", request.URL.Path)
 		}
 		var body struct {
@@ -101,7 +101,7 @@ func TestWarmPullRestoresDeletedFileWithOnlyBatchInfo(t *testing.T) {
 		switch r.Method + " " + r.URL.Path {
 		case "GET /api/v1/batch/mobile-project/info":
 			return jsonResponse(r, `{"termsLastModified":"2026-01-01T00:00:00.123456Z","languages":["en","cs"]}`), nil
-		case "POST /api/v1/batch/mobile-project/pull":
+		case "POST /api/v1/batch/mobile-project/export":
 			return textResponse(r, content), nil
 		default:
 			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)

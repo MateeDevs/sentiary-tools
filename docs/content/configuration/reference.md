@@ -99,7 +99,7 @@ There is no default format; set `format` explicitly. All formats default to `per
 
 Only `xcstrings` supports `combined`. That layout creates one catalog for all selected languages. It requires a fixed path, no placeholders, no `locale_map`, no `language_aliases`, and a source language included in the resolved selection. Combined catalogs support plain strings; plurals and device variants are outside the current exporter contract.
 
-`include_empty = false` omits empty translations. For combined catalogs, `true` includes empty localizations with state `new`; it does not invent fallback text. `pull` preserves downloaded bytes, including binary spreadsheet/Gettext exports. Standalone `export` and `import` accept only `json`, `android`, `apple`, and `compose`.
+`include_empty = false` omits empty translations. For combined catalogs, `true` includes empty localizations with state `new`; it does not invent fallback text. `pull` preserves downloaded bytes, including binary spreadsheet/Gettext exports. Standalone `export` accepts the same formats for one language. Standalone `import` accepts `json`, `android`, `apple`, and `compose`.
 
 ## Selection, required translations, and plurals
 

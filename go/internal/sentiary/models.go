@@ -126,16 +126,8 @@ type RemoveTranslationInput struct {
 type ExportInput struct {
 	ProjectID                string `json:"projectId,omitempty" jsonschema:"Project ID. Optional when SENTIARY_PROJECT_ID is configured."`
 	LanguageID               string `json:"languageId" jsonschema:"Language ID to export, for example en or cs."`
-	Format                   string `json:"format" jsonschema:"Export format: json, android, apple, or compose."`
+	Format                   string `json:"format" jsonschema:"Localization export format."`
 	IncludeEmptyTranslations bool   `json:"includeEmptyTranslations,omitempty" jsonschema:"When true, includes terms with empty translations."`
-}
-
-type ExportOutput struct {
-	ProjectID                string `json:"projectId"`
-	LanguageID               string `json:"languageId"`
-	Format                   string `json:"format"`
-	IncludeEmptyTranslations bool   `json:"includeEmptyTranslations"`
-	Content                  string `json:"content"`
 }
 
 type ImportInput struct {

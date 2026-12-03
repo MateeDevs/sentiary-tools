@@ -382,7 +382,7 @@ func (app *App) runInfo(ctx context.Context, args []string) error {
 func (app *App) runExport(ctx context.Context, args []string) error {
 	flags := app.newFlagSet("export")
 	projectID := flags.String("project-id", "", "Project ID. Uses SENTIARY_PROJECT_ID when empty.")
-	format := flags.String("format", "", "Export format: json, android, apple, or compose.")
+	format := flags.String("format", "", "Localization export format, for example json, android, or xlsx.")
 	language := flags.String("language", "", "Language ID to export.")
 	includeEmpty := flags.Bool("include-empty", false, "Include empty translations.")
 	outputPath := flags.String("output", "-", "Output file. Use - for standard output.")
@@ -396,7 +396,7 @@ func (app *App) runExport(ctx context.Context, args []string) error {
 		return err
 	}
 
-	output, err := app.API.ExportStrings(ctx, sentiary.ExportInput{
+	content, err := app.API.ExportStrings(ctx, sentiary.ExportInput{
 		ProjectID:                *projectID,
 		LanguageID:               *language,
 		Format:                   *format,
@@ -407,10 +407,10 @@ func (app *App) runExport(ctx context.Context, args []string) error {
 	}
 
 	if *outputPath == "" || *outputPath == "-" {
-		_, err = io.WriteString(app.Stdout, output.Content)
+		_, err = app.Stdout.Write(content)
 		return err
 	}
-	if err := app.WriteFile(*outputPath, []byte(output.Content), 0o644); err != nil {
+	if err := app.WriteFile(*outputPath, content, 0o644); err != nil {
 		return fmt.Errorf("write export file: %w", err)
 	}
 	return nil

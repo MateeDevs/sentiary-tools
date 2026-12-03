@@ -15,7 +15,7 @@ import (
 func TestResourceExportPostsValuesAndPreservesBytes(t *testing.T) {
 	content := []byte{0, 255, 10}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/batch/project/pull" || r.URL.RawQuery != "" || r.Header.Get("Content-Type") != "application/json" || r.Header.Get("If-None-Match") != "" {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/batch/project/export" || r.URL.RawQuery != "" || r.Header.Get("Content-Type") != "application/json" || r.Header.Get("If-None-Match") != "" {
 			t.Errorf("incorrect request: %+v", r)
 		}
 		var body struct {
@@ -64,7 +64,7 @@ func TestResourceExportFailureDoesNotFallback(t *testing.T) {
 			calls := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls++
-				if r.Method != http.MethodPost || r.URL.Path != "/api/v1/batch/p/pull" {
+				if r.Method != http.MethodPost || r.URL.Path != "/api/v1/batch/p/export" {
 					t.Error("unexpected fallback")
 				}
 				http.Error(w, "resource export endpoint required", http.StatusNotFound)
