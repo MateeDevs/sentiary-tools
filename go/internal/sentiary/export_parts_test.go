@@ -2,6 +2,11 @@ package sentiary
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -25,6 +30,23 @@ func TestMultipartExportValidation(t *testing.T) {
 		got, err := readExportParts(strings.NewReader(data+good+end), media, files)
 		if err != nil || len(got) != 2 || !bytes.Equal(got["a"], []byte{255, 0}) || len(got["b"]) != 0 {
 			t.Fatalf("incorrect contents: %x %v", got, err)
+		}
+	})
+	t.Run("rejects a truncated HTTP body after the closing MIME boundary", func(t *testing.T) {
+		wire := data + good + end
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", fmt.Sprint(len(wire)+1))
+			_, _ = io.WriteString(w, wire)
+		}))
+		defer server.Close()
+		response, err := server.Client().Get(server.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		got, err := readExportParts(response.Body, media, files)
+		if got != nil || !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Fatalf("published incomplete HTTP response: %x, %v", got, err)
 		}
 	})
 	for _, test := range []struct{ name, wire, message string }{

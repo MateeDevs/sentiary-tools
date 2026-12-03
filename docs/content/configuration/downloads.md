@@ -32,7 +32,7 @@ All requested exports must succeed before any generated file changes. Individual
 
 An online pull requests authenticated batch info once per project using its configured credentials. When the project’s `termsLastModified` timestamp matches the one saved with a valid cached export, the CLI restores the file locally. For each project with missing, changed, or corrupt exports, one request downloads those files together. If any file fails or the response ends early, the previous completed set and destinations remain available. A missing timestamp requires a fresh download. A server or authorization error fails the pull.
 
-The CLI records the timestamp observed at the start. Edits during a pull may appear in some files. The next online pull sees the newer timestamp and refreshes the files. A completed set may remain available even if a later destination write fails.
+The CLI records the timestamp observed at the start. Edits during a pull may appear in some files. The next online pull sees the newer timestamp and refreshes the files. The CLI publishes the new cache set after writing the destinations and ownership manifest. An output conflict or write failure keeps the last successful set available offline.
 
 ## Cache location and identity
 
@@ -70,10 +70,10 @@ Deleting `build/` does not invalidate a cache set. Restore it with the same conf
 | No completed set covers request | Run an online pull for that selection and cache location |
 | Missing/corrupt object | Run online to fetch valid content; do not edit hashes |
 | Corrupt cache metadata | Preserve for diagnosis, choose a fresh cache directory, then pull online |
-| Partial destination write or manifest save | Inspect the affected files; retry with `--force` only after accepting replacements |
+| Interrupted pull or failed rollback | Inspect the affected files and any `.sentiary-backup-*` files before retrying. Use `--force` only after accepting replacements |
 | Invalid ownership manifest | Preserve it and inspect previous owned paths before rebuilding ownership; unrecorded obsolete files cannot be cleaned automatically |
 
-A cache publication failure leaves destinations unchanged and retains the previously published set where possible. A later destination error leaves the completed set available for recovery. See the recovery steps below.
+If writing destinations or publishing the cache fails, the CLI restores the previous files and ownership manifest. A rollback error reports the paths that need manual recovery.
 
 ## CI caching
 

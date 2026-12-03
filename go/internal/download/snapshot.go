@@ -59,10 +59,9 @@ type Snapshot struct {
 	Exports     map[string]CachedExport
 }
 
-// SnapshotCache reads and publishes complete sets under short process locks.
+// SnapshotCache reads completed export sets.
 type SnapshotCache interface {
 	Read() ([]Snapshot, error)
-	Publish(Snapshot) error
 }
 
 type statePlanner struct{ states map[string]State }
@@ -111,14 +110,14 @@ func selectionID(config Config) string {
 }
 
 // FetchSnapshot authenticates selected projects before reusing local export bytes.
-func FetchSnapshot(ctx context.Context, config Config, selected []string, repository SnapshotRepository, cache SnapshotCache) ([]DownloadedFile, error) {
+func FetchSnapshot(ctx context.Context, config Config, selected []string, repository SnapshotRepository, cache SnapshotCache) ([]DownloadedFile, Snapshot, error) {
 	config, err := selectedConfig(config, selected)
 	if err != nil {
-		return nil, err
+		return nil, Snapshot{}, err
 	}
 	previous, err := cache.Read()
 	if err != nil {
-		return nil, err
+		return nil, Snapshot{}, err
 	}
 
 	snapshot := Snapshot{
@@ -135,7 +134,7 @@ func FetchSnapshot(ctx context.Context, config Config, selected []string, reposi
 		}
 		state, err := repository.State(ctx, project)
 		if err != nil {
-			return nil, fmt.Errorf("read project batch info: %w", err)
+			return nil, Snapshot{}, fmt.Errorf("read project batch info: %w", err)
 		}
 		checked[project] = true
 		snapshot.Projects[project.ID] = state
@@ -143,7 +142,7 @@ func FetchSnapshot(ctx context.Context, config Config, selected []string, reposi
 
 	files, err := Plan(ctx, config, nil, statePlanner{snapshot.Projects})
 	if err != nil {
-		return nil, err
+		return nil, Snapshot{}, err
 	}
 	type batch struct {
 		project Project
@@ -174,28 +173,25 @@ func FetchSnapshot(ctx context.Context, config Config, selected []string, reposi
 	for _, group := range missing {
 		contents, err := repository.ExportFiles(ctx, group.project, group.files)
 		if err != nil {
-			return nil, err
+			return nil, Snapshot{}, err
 		}
 		for id, file := range group.files {
 			content, ok := contents[id]
 			if !ok {
-				return nil, fmt.Errorf("missing export for output %q", file.Output)
+				return nil, Snapshot{}, fmt.Errorf("missing export for output %q", file.Output)
 			}
 			snapshot.Exports[id] = CachedExport{Request: RequestFor(config, file), Checksum: Digest(content), Content: content, Valid: true}
 		}
 	}
 	downloaded, err := restoreFiles(config, files, snapshot)
 	if err != nil {
-		return nil, err
+		return nil, Snapshot{}, err
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, Snapshot{}, err
 	}
 	snapshot.CompletedAt = time.Now().UTC()
-	if err := cache.Publish(snapshot); err != nil {
-		return nil, fmt.Errorf("publish download set: %w", err)
-	}
-	return downloaded, nil
+	return downloaded, snapshot, nil
 }
 
 func findExport(snapshots []Snapshot, projectID string, modified *time.Time, key string) (CachedExport, bool) {

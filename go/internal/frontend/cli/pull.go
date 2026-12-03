@@ -82,6 +82,7 @@ func (app *App) runPull(ctx context.Context, args []string) (err error) {
 	}
 	var downloaded []download.DownloadedFile
 	var completed time.Time
+	var snapshot download.Snapshot
 	if *offline {
 		downloaded, completed, err = download.RestoreSnapshot(ctx, config, selected, cache)
 	} else if *dryRun {
@@ -98,7 +99,7 @@ func (app *App) runPull(ctx context.Context, args []string) (err error) {
 		if !ok {
 			return errors.New("download repository does not support timestamp-based pulls")
 		}
-		downloaded, err = download.FetchSnapshot(ctx, config, selected, repository, cache)
+		downloaded, snapshot, err = download.FetchSnapshot(ctx, config, selected, repository, cache)
 	}
 	if err != nil {
 		return err
@@ -125,7 +126,19 @@ func (app *App) runPull(ctx context.Context, args []string) (err error) {
 	if err := store.Validate(files); err != nil {
 		return err
 	}
-	if err := store.Commit(downloaded); err != nil {
+	var publish func() error
+	if !*offline {
+		publish = func() error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := cache.Publish(snapshot); err != nil {
+				return fmt.Errorf("publish download set: %w", err)
+			}
+			return nil
+		}
+	}
+	if err := store.Commit(downloaded, publish); err != nil {
 		return err
 	}
 	if *jsonOutput {

@@ -26,7 +26,8 @@ func readExportParts(body io.Reader, contentType string, files map[string]downlo
 		return nil, err
 	}
 	defer os.RemoveAll(dir)
-	reader := multipart.NewReader(body, params["boundary"])
+	transport := &exportResponseReader{Reader: body}
+	reader := multipart.NewReader(transport, params["boundary"])
 	staged := map[string]string{}
 	for {
 		part, err := reader.NextRawPart()
@@ -46,6 +47,10 @@ func readExportParts(body io.Reader, contentType string, files map[string]downlo
 			}
 			if _, err := reader.NextRawPart(); err != io.EOF {
 				return nil, fmt.Errorf("expected final boundary after export manifest")
+			}
+			// MIME ends at its closing boundary, which can arrive before an HTTP or decompression error.
+			if _, err := io.Copy(io.Discard, transport); err != nil {
+				return nil, fmt.Errorf("complete export response: %w", err)
 			}
 			break
 		}
@@ -84,6 +89,21 @@ func readExportParts(body io.Reader, contentType string, files map[string]downlo
 		contents[id] = data
 	}
 	return contents, nil
+}
+
+// A multipart reader can buffer the final bytes together with a transport error.
+type exportResponseReader struct {
+	io.Reader
+	terminal error
+}
+
+func (r *exportResponseReader) Read(p []byte) (int, error) {
+	if r.terminal != nil {
+		return 0, r.terminal
+	}
+	n, err := r.Reader.Read(p)
+	r.terminal = err
+	return n, err
 }
 
 func validateExportManifest(part *multipart.Part, files map[string]download.File, staged map[string]string) error {

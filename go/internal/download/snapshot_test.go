@@ -10,16 +10,23 @@ import (
 
 type memoryCache struct {
 	sets []Snapshot
-	fail bool
 }
 
 func (c *memoryCache) Read() ([]Snapshot, error) { return c.sets, nil }
 func (c *memoryCache) Publish(s Snapshot) error {
-	if c.fail {
-		return errors.New("disk full")
-	}
 	c.sets = append([]Snapshot{s}, c.sets...)
 	return nil
+}
+
+func fetchAndPublish(ctx context.Context, cfg Config, selected []string, repo SnapshotRepository, cache *memoryCache) ([]DownloadedFile, error) {
+	files, snapshot, err := FetchSnapshot(ctx, cfg, selected, repo, cache)
+	if err != nil {
+		return nil, err
+	}
+	if err := cache.Publish(snapshot); err != nil {
+		return nil, err
+	}
+	return files, nil
 }
 
 type snapshotRepo struct {
@@ -77,13 +84,13 @@ func TestEditDuringExportRefreshesOnNextPull(t *testing.T) {
 		repo.state.Languages = []string{"en", "cs", "de"}
 		return []byte("export"), nil
 	}
-	if _, err := FetchSnapshot(context.Background(), cfg, nil, repo, cache); err != nil {
+	if _, err := fetchAndPublish(context.Background(), cfg, nil, repo, cache); err != nil {
 		t.Fatal(err)
 	}
 	if repo.states != 1 || repo.calls != 1 || !cache.sets[0].Projects["p"].TermsLastModified.Equal(original) {
 		t.Fatal("pull did not keep its starting timestamp")
 	}
-	files, err := FetchSnapshot(context.Background(), cfg, nil, repo, cache)
+	files, err := fetchAndPublish(context.Background(), cfg, nil, repo, cache)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +104,7 @@ func TestMissingTimestampAlwaysDownloads(t *testing.T) {
 	repo := newSnapshotRepo()
 	repo.state.TermsLastModified = nil
 	for range 2 {
-		if _, err := FetchSnapshot(context.Background(), config(), nil, repo, cache); err != nil {
+		if _, err := fetchAndPublish(context.Background(), config(), nil, repo, cache); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -110,14 +117,14 @@ func TestCorruptOnlineObjectIsDownloadedAgain(t *testing.T) {
 	cache := &memoryCache{}
 	repo := newSnapshotRepo()
 	ctx := context.Background()
-	if _, err := FetchSnapshot(ctx, config(), nil, repo, cache); err != nil {
+	if _, err := fetchAndPublish(ctx, config(), nil, repo, cache); err != nil {
 		t.Fatal(err)
 	}
 	for key, export := range cache.sets[0].Exports {
 		export.Content = []byte("corrupt")
 		cache.sets[0].Exports[key] = export
 	}
-	if _, err := FetchSnapshot(ctx, config(), nil, repo, cache); err != nil {
+	if _, err := fetchAndPublish(ctx, config(), nil, repo, cache); err != nil {
 		t.Fatal(err)
 	}
 	if repo.calls != 2 {
@@ -135,13 +142,13 @@ func TestChangedSelectionDownloadsOnlyTheMissingExport(t *testing.T) {
 	second.Path = "{language}.json"
 	second.Languages = []string{"en"}
 	cfg.Outputs["android"] = second
-	if _, err := FetchSnapshot(context.Background(), cfg, nil, repo, cache); err != nil {
+	if _, err := fetchAndPublish(context.Background(), cfg, nil, repo, cache); err != nil {
 		t.Fatal(err)
 	}
 	second.Options.Contexts = []string{"new-selection"}
 	cfg.Outputs["android"] = second
 	repo.calls = 0
-	if _, err := FetchSnapshot(context.Background(), cfg, nil, repo, cache); err != nil {
+	if _, err := fetchAndPublish(context.Background(), cfg, nil, repo, cache); err != nil {
 		t.Fatal(err)
 	}
 	if repo.calls != 1 {
@@ -158,7 +165,7 @@ func TestOfflineSubsetIgnoresNamesPathsAndCredentials(t *testing.T) {
 	other.Layout = PerLanguage
 	other.Path = "{language}.json"
 	cfg.Outputs["android"] = other
-	if _, err := FetchSnapshot(context.Background(), cfg, nil, repo, cache); err != nil {
+	if _, err := fetchAndPublish(context.Background(), cfg, nil, repo, cache); err != nil {
 		t.Fatal(err)
 	}
 	moved := config()
@@ -184,7 +191,7 @@ func TestOfflineDoesNotCombineSets(t *testing.T) {
 	out.Path = "{language}.json"
 	cfg.Outputs["android"] = out
 	for _, name := range []string{"ios", "android"} {
-		if _, err := FetchSnapshot(context.Background(), cfg, []string{name}, repo, cache); err != nil {
+		if _, err := fetchAndPublish(context.Background(), cfg, []string{name}, repo, cache); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -196,7 +203,7 @@ func TestOfflineRejectsNewestCorruptCoveringSet(t *testing.T) {
 	cache := &memoryCache{}
 	repo := newSnapshotRepo()
 	ctx := context.Background()
-	if _, err := FetchSnapshot(ctx, config(), nil, repo, cache); err != nil {
+	if _, err := fetchAndPublish(ctx, config(), nil, repo, cache); err != nil {
 		t.Fatal(err)
 	}
 	for key, export := range cache.sets[0].Exports {
@@ -207,29 +214,15 @@ func TestOfflineRejectsNewestCorruptCoveringSet(t *testing.T) {
 		t.Fatal("restored corrupt files")
 	}
 }
-func TestCacheFailureReturnsNoFilesAndPreservesPreviousSet(t *testing.T) {
-	cache := &memoryCache{}
-	repo := newSnapshotRepo()
-	ctx := context.Background()
-	if _, err := FetchSnapshot(ctx, config(), nil, repo, cache); err != nil {
-		t.Fatal(err)
-	}
-	previous := cache.sets[0].CompletedAt
-	cache.fail = true
-	files, err := FetchSnapshot(ctx, config(), nil, repo, cache)
-	if err == nil || files != nil || !cache.sets[0].CompletedAt.Equal(previous) {
-		t.Fatal("failed cache publication changed set")
-	}
-}
 func TestOnlineFailureDoesNotUseCompletedSet(t *testing.T) {
 	cache := &memoryCache{}
 	repo := newSnapshotRepo()
 	ctx := context.Background()
-	if _, err := FetchSnapshot(ctx, config(), nil, repo, cache); err != nil {
+	if _, err := fetchAndPublish(ctx, config(), nil, repo, cache); err != nil {
 		t.Fatal(err)
 	}
 	repo.stateError = errors.New("unauthorized")
-	if _, err := FetchSnapshot(ctx, config(), nil, repo, cache); err == nil {
+	if _, err := fetchAndPublish(ctx, config(), nil, repo, cache); err == nil {
 		t.Fatal("fell back offline")
 	}
 }
@@ -241,7 +234,7 @@ func TestOfflineWildcardUsesStoredLanguageList(t *testing.T) {
 	out.AllLanguages = true
 	out.Languages = nil
 	cfg.Outputs["ios"] = out
-	if _, err := FetchSnapshot(context.Background(), cfg, nil, repo, cache); err != nil {
+	if _, err := fetchAndPublish(context.Background(), cfg, nil, repo, cache); err != nil {
 		t.Fatal(err)
 	}
 	cache.sets[0].CompletedAt = time.Now().Add(-365 * 24 * time.Hour)
@@ -269,7 +262,7 @@ func TestPartialDownloadCannotPublishAnySet(t *testing.T) {
 		}
 		return []byte("first"), nil
 	}
-	files, err := FetchSnapshot(context.Background(), cfg, nil, repo, cache)
+	files, err := fetchAndPublish(context.Background(), cfg, nil, repo, cache)
 	if err == nil || files != nil || len(cache.sets) != 0 {
 		t.Fatal("partial download escaped as completed set")
 	}

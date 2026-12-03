@@ -254,29 +254,40 @@ func TestOfflinePullRestoresAfterBuildDeletionWithoutCredentialsOrNetwork(t *tes
 	}
 }
 
-func TestDestinationFailureLeavesPublishedSetAvailableForOfflineRestore(t *testing.T) {
-	app, path, _ := pullApp(t, catalogConfig, func(request *http.Request) (*http.Response, error) { return textResponse(request, "cached"), nil })
+func TestEditedDestinationKeepsPreviousSetForOfflineRestore(t *testing.T) {
+	content := "original"
+	timestamp := "2026-01-01T00:00:00Z"
+	transport := roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(request.URL.Path, "/info") {
+			return jsonResponse(request, `{"termsLastModified":"`+timestamp+`","languages":["en","cs"]}`), nil
+		}
+		return batchFixture(t, request, func(item *http.Request) (*http.Response, error) { return textResponse(item, content), nil })
+	})
+	app, path, _ := pullApp(t, catalogConfig, transport)
+	app.Downloads = sentiary.NewDownloadRepository(sentiary.Config{BaseURL: "https://example.test"}, &http.Client{Transport: transport})
+	args := []string{"pull", "--config", path}
+	if err := app.Run(context.Background(), args); err != nil {
+		t.Fatal(err)
+	}
 	target := filepath.Join(filepath.Dir(path), "generated", "Localizable.xcstrings")
-	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+	if err := os.WriteFile(target, []byte("manual edit"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(target, []byte("manual"), 0o600); err != nil {
+	timestamp, content = "2026-01-02T00:00:00Z", "changed"
+	if err := app.Run(context.Background(), args); err == nil || !strings.Contains(err.Error(), "manually modified") {
+		t.Fatalf("expected ownership failure, got %v", err)
+	}
+	if data, err := os.ReadFile(target); err != nil || string(data) != "manual edit" {
+		t.Fatalf("manual edit changed: %q, %v", data, err)
+	}
+	if err := os.Remove(target); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.Run(context.Background(), []string{"pull", "--config", path}); err == nil {
-		t.Fatal("overwrote unowned target")
-	}
-	if err := os.RemoveAll(filepath.Dir(target)); err != nil {
+	if err := app.Run(context.Background(), append(args, "--offline")); err != nil {
 		t.Fatal(err)
 	}
-	app.DownloadServer = "https://example.test"
-	app.Downloads = nil
-	if err := app.Run(context.Background(), []string{"pull", "--config", path, "--offline"}); err != nil {
-		t.Fatal(err)
-	}
-	restored, err := os.ReadFile(target)
-	if err != nil || string(restored) != "cached" {
-		t.Fatal("completed set was not published before target write")
+	if data, err := os.ReadFile(target); err != nil || string(data) != "original" {
+		t.Fatalf("restored failed pull: %q, %v", data, err)
 	}
 }
 

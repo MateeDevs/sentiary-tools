@@ -73,7 +73,7 @@ Preview first when changing destinations or selection. `--dry-run` prints JSON w
 
 - Pull tracks owned paths/checksums in `.sentiary/<config-filename>.json`. Untracked destinations and manual edits block replacement or removal. Obsolete owned files can be removed after a successful pull.
 - Use `--force` only after the user accepts adoption/discarding edits. Do not delete ownership manifests, locks, or caches to bypass a conflict. Force does not bypass path and symlink protections.
-- All exports must succeed before writes, but the whole write is not transactional: an I/O failure may leave some files updated. Inspect failures before retrying.
+- Pull validates the full response, writes the destinations and ownership manifest, then publishes the cache set. A write or cache failure rolls back the file changes. If rollback fails or the process is interrupted, inspect the affected files and backups before retrying.
 - Prime a complete selection online, then use `pull --offline` with the same config/selection/cache. Offline restoration requires one matching complete cached set; it cannot combine sets or produce a new filtered selection from an old full export.
 - Cache precedence is `--cache-dir`, `SENTIARY_CACHE_DIR`, then OS cache. Relative overrides use the working directory. Protect cached translation content; do not include credential files in CI caches.
 - Do not automatically retry failed online pulls offline: this can hide revoked access or stale data. Offline freshness is not guaranteed.

@@ -60,7 +60,7 @@ func TestResourceSnapshotRestoresExactBytesAndRejectsDifferentPolicy(t *testing.
 	keys := []string{"a", "b"}
 	out.Options = ExportOptions{Keys: &keys, RequiredKeys: []string{"a"}}
 	cfg.Outputs["ios"] = out
-	files, err := FetchSnapshot(context.Background(), cfg, nil, repo, cache)
+	files, err := fetchAndPublish(context.Background(), cfg, nil, repo, cache)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestResourceOptionsDoNotRequireStateNegotiation(t *testing.T) {
 	cfg.Outputs["ios"] = out
 	repo := newSnapshotRepo()
 	cache := &memoryCache{}
-	if _, err := FetchSnapshot(context.Background(), cfg, nil, repo, cache); err != nil {
+	if _, err := fetchAndPublish(context.Background(), cfg, nil, repo, cache); err != nil {
 		t.Fatal(err)
 	}
 	if repo.calls == 0 || len(cache.sets) != 1 {
