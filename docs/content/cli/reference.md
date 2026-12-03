@@ -48,7 +48,7 @@ Examples use placeholder IDs and credentials. Commands that create, edit, remove
 | `version`, `--version`, `-v` as command | Command; no version argument | Prints version; optional exact `--json` second argument only | `sentiary-cli version` |
 | `version --json` | Literal switch; optional, off | Not repeatable; no environment fallback | `sentiary-cli version --json` |
 
-The table for each command lists every registered option. Each row lists its type, requirement, default, and example. Options have no environment fallback unless stated. Scalar options use the last supplied value; `pull --output` accumulates selections. Standalone `export` supports the [configured export formats](../configuration/reference.md) for a single language. Standalone `import` supports `json`, `android`, `apple`, and `compose`. `get` needs exactly one of `--string-id` or `--key`. For `add`, language is optional; when supplied it triggers a second request to create the initial translation. The client ignores `--translation` if language is omitted. A translation failure can leave the new term created. For `edit`, nonempty values update fields; `--clear-description` / `--clear-context` explicitly clear them and take precedence over the corresponding text flags.
+The table for each command lists every registered option. Each row lists its type, requirement, default, and example. Options have no environment fallback unless stated. Scalar options use the last supplied value; `pull --output` accumulates selections. Standalone `export` supports the [configured export formats](../configuration/reference.md) for a single language. Standalone `import` supports `json`, `android`, `apple`, and `compose`. `get` needs exactly one of `--string-id` or `--key`. For `add`, supplying `--translation` requires `--language` and sends a second request to save the exact text. Supplying only a language creates the term without a translation. A translation failure can leave the new term created. For `edit`, nonempty values update fields; `--clear-description` / `--clear-context` explicitly clear them and take precedence over the corresponding text flags.
 
 ## list-projects
 
@@ -375,7 +375,7 @@ sentiary-cli add --name=welcome --language=cs --translation=Ahoj
 | `--description` | String; empty omits update in edit | string; Optional; `""` | `--description=Greeting` |
 | `--context` | String; empty omits update in edit | string; Optional; `""` | `--context=Home` |
 | `--language` | Exact API language ID (BCP 47 for project language management) | string; No; needed to apply initial translation; `""` | `--language=cs` |
-| `--translation` | Initial translation text; ignored without language | string; Optional; `""` | `--translation=Ahoj` |
+| `--translation` | Initial translation text, including an explicit empty string | string; Optional; omitted | `--translation=Ahoj` |
 
 The example assumes `SENTIARY_PROJECT_ID=PROJECT_ID`; `--project-id=PROJECT_ID` overrides it.
 
@@ -427,7 +427,7 @@ sentiary-cli set-translation --string-id=STRING_ID --language=cs --text=Ahoj
 | `--project-id` | Existing project ID; fallback: `SENTIARY_PROJECT_ID` | string; Required after fallback; `""` | `--project-id=PROJECT_ID` |
 | `--string-id` | Existing term ID | string; Required; `""` | `--string-id=STRING_ID` |
 | `--language` | Exact API language ID (BCP 47 for project language management) | string; Required; `""` | `--language=cs` |
-| `--text` | Translation text, including empty string | string; No (defaults to empty); `""` | `--text=Ahoj` |
+| `--text` | Translation text, including empty string | string; Required; use `--text=''` to save empty text | `--text=Ahoj` |
 
 The example assumes `SENTIARY_PROJECT_ID=PROJECT_ID`; `--project-id=PROJECT_ID` overrides it.
 

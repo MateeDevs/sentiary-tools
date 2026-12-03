@@ -189,7 +189,7 @@ sentiary-cli set-translation \
 
 Only remove a string or translation when the user explicitly requests removal. Report that string removal also removes every translation.
 
-For `edit`, empty text leaves description/context unchanged; use `--clear-description` or `--clear-context` to clear them. `add --translation` needs `--language`; creating the term and its first translation uses separate requests. If the translation fails, check whether the term was created before retrying to avoid duplicates. `set-translation --text=""` sets empty text; it is not removal.
+For `edit`, empty text leaves description/context unchanged; use `--clear-description` or `--clear-context` to clear them. `add --translation` needs `--language`; supplying only a language creates the term without a translation. Creating the term and its first translation uses separate requests. If the translation fails, check whether the term was created before retrying to avoid duplicates. `set-translation` requires `--text`. Supply `--text=""` to save an empty translation or use `remove-translation` to delete it.
 
 Do not use `--override-existing` during an import unless the user explicitly requests replacement.
 

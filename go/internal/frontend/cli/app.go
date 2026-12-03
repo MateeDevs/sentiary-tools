@@ -240,12 +240,16 @@ func (app *App) runAdd(ctx context.Context, args []string) error {
 	description := flags.String("description", "", "String description.")
 	contextValue := flags.String("context", "", "String context.")
 	language := flags.String("language", "", "Language ID for the first translation.")
-	translation := flags.String("translation", "", "First translation text.")
+	translation := flags.String("translation", "", "First translation text. Use --translation= to save an empty string.")
 	if err := app.parse(flags, args); err != nil {
 		return err
 	}
 	if err := require("name", *name); err != nil {
 		return err
+	}
+
+	if !flagProvided(flags, "translation") {
+		translation = nil
 	}
 
 	output, err := app.API.AddString(ctx, sentiary.AddStringInput{
@@ -254,7 +258,7 @@ func (app *App) runAdd(ctx context.Context, args []string) error {
 		Description: *description,
 		Context:     *contextValue,
 		LanguageID:  *language,
-		Translation: *translation,
+		Translation: translation,
 	})
 	if err != nil {
 		return err
@@ -316,7 +320,7 @@ func (app *App) runSetTranslation(ctx context.Context, args []string) error {
 	projectID := flags.String("project-id", "", "Project ID. Uses SENTIARY_PROJECT_ID when empty.")
 	stringID := flags.String("string-id", "", "String ID.")
 	language := flags.String("language", "", "Translation language ID.")
-	text := flags.String("text", "", "Translation text.")
+	text := flags.String("text", "", "Required translation text. Use --text= to save an empty string.")
 	if err := app.parse(flags, args); err != nil {
 		return err
 	}
@@ -325,6 +329,10 @@ func (app *App) runSetTranslation(ctx context.Context, args []string) error {
 	}
 	if err := require("language", *language); err != nil {
 		return err
+	}
+
+	if !flagProvided(flags, "text") {
+		return &UsageError{Message: "text is required"}
 	}
 
 	output, err := app.API.SetStringTranslation(ctx, sentiary.SetTranslationInput{
@@ -470,6 +478,16 @@ func (app *App) newFlagSet(name string) *flag.FlagSet {
 	flags := flag.NewFlagSet(name, flag.ContinueOnError)
 	flags.SetOutput(app.Stderr)
 	return flags
+}
+
+func flagProvided(flags *flag.FlagSet, name string) bool {
+	provided := false
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			provided = true
+		}
+	})
+	return provided
 }
 
 func (app *App) parse(flags *flag.FlagSet, args []string) error {

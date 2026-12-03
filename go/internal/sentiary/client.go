@@ -226,6 +226,10 @@ func (c *Client) AddString(ctx context.Context, input AddStringInput) (Term, err
 		return Term{}, errors.New("name is required")
 	}
 
+	if input.Translation != nil && strings.TrimSpace(input.LanguageID) == "" {
+		return Term{}, errors.New("languageId is required for an initial translation")
+	}
+
 	body := map[string]any{
 		"name":        name,
 		"description": optionalString(input.Description),
@@ -241,12 +245,12 @@ func (c *Client) AddString(ctx context.Context, input AddStringInput) (Term, err
 		return Term{}, err
 	}
 
-	if strings.TrimSpace(input.LanguageID) != "" {
+	if input.Translation != nil {
 		return c.SetStringTranslation(ctx, SetTranslationInput{
 			ProjectID:  projectID,
 			StringID:   output.ID,
 			LanguageID: input.LanguageID,
-			Text:       input.Translation,
+			Text:       *input.Translation,
 		})
 	}
 

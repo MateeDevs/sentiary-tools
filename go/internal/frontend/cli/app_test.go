@@ -311,3 +311,56 @@ func TestStandaloneExportPreservesDestinationOnTruncation(t *testing.T) {
 		})
 	}
 }
+
+func TestTranslationWritesDistinguishMissingAndEmptyText(t *testing.T) {
+	const term = "/api/v1/project/p/term"
+	const translation = term + "/t/translation"
+	tests := []struct {
+		name         string
+		args         []string
+		paths        []string
+		text         string
+		errorMessage string
+	}{
+		{name: "add with only language", args: []string{"add", "--name=k", "--language=cs"}, paths: []string{term}},
+		{name: "add empty translation", args: []string{"add", "--name=k", "--language=cs", "--translation="}, paths: []string{term, translation}},
+		{name: "add translation needs language before creating term", args: []string{"add", "--name=k", "--translation="}, errorMessage: "languageId is required"},
+		{name: "set without text", args: []string{"set-translation", "--string-id=t", "--language=cs"}, errorMessage: "text is required"},
+		{name: "set empty", args: []string{"set-translation", "--string-id=t", "--language=cs", "--text="}, paths: []string{translation}},
+		{name: "set whitespace", args: []string{"set-translation", "--string-id=t", "--language=cs", "--text= \t "}, paths: []string{translation}, text: " \t "},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var paths []string
+			api := newTestAPI(func(r *http.Request) (*http.Response, error) {
+				paths = append(paths, r.URL.Path)
+				if r.Method != http.MethodPost {
+					t.Fatalf("unexpected method %s", r.Method)
+				}
+				if r.URL.Path == translation {
+					var body map[string]string
+					if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+						t.Fatal(err)
+					}
+					text, present := body["text"]
+					if !present || text != tc.text || body["languageId"] != "cs" {
+						t.Fatalf("unexpected translation payload: %#v", body)
+					}
+				}
+				return jsonResponse(r, `{"id":"t","name":"k"}`), nil
+			})
+			app := New(api)
+			app.Stdout, app.Stderr = io.Discard, io.Discard
+			err := app.Run(context.Background(), append(tc.args, "--project-id=p"))
+			if tc.errorMessage == "" && err != nil {
+				t.Fatal(err)
+			}
+			if tc.errorMessage != "" && (err == nil || !strings.Contains(err.Error(), tc.errorMessage)) {
+				t.Fatalf("error = %v, want %q", err, tc.errorMessage)
+			}
+			if !slices.Equal(paths, tc.paths) {
+				t.Fatalf("requests = %v, want %v", paths, tc.paths)
+			}
+		})
+	}
+}
