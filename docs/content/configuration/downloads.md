@@ -44,7 +44,7 @@ Precedence: `--cache-dir`, then `SENTIARY_CACHE_DIR`, then the OS cache director
 | Linux | `$XDG_CACHE_HOME/sentiary/exports-v1`, otherwise `$HOME/.cache/sentiary/exports-v1` |
 | Windows | `%LocalAppData%\sentiary\exports-v1` |
 
-Cached exports are scoped to the server, project, format, layout, languages, source language, and empty-translation policy. Moving a checkout or renaming outputs can reuse exports. Sets do not expire automatically. Protect cached translation content like generated files; it contains no API keys.
+Cached exports are scoped to the server, project, format, layout, languages, source language, and missing-translation policy. Moving a checkout or renaming outputs can reuse exports. Sets do not expire automatically. Protect cached translation content like generated files; it contains no API keys.
 
 Credential values and source names are not part of export identity. Rotating a key
 or switching [credential sources](reference.md#project-environment-credentials)

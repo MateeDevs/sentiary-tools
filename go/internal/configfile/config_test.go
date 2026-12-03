@@ -17,7 +17,7 @@ id = "project"
 api_key = "project-secret"
 languages = ["en", "cs"]
 source_language = "en"
-include_empty = true
+include_missing = true
 [outputs.ios]
 project = "app"
 format = "xcstrings"
@@ -48,7 +48,7 @@ func TestOutputInheritsProjectSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	output := config.Outputs["ios"]
-	if !reflect.DeepEqual(output.Languages, []string{"en", "cs"}) || !output.IncludeEmpty || output.SourceLanguage != "en" {
+	if !reflect.DeepEqual(output.Languages, []string{"en", "cs"}) || !output.IncludeMissing || output.SourceLanguage != "en" {
 		t.Fatalf("incorrect inherited output: %+v", output)
 	}
 }
@@ -74,13 +74,13 @@ func TestDocumentedExamplePlansAndroidComposeAndOneCatalog(t *testing.T) {
 func TestExplicitOutputSettingsReplaceDefaults(t *testing.T) {
 	config, err := Load(writeConfig(t, validConfig+`languages = ["cs"]
 source_language = "cs"
-include_empty = false
+include_missing = false
 `), "", userEnvironment(""))
 	if err != nil {
 		t.Fatal(err)
 	}
 	output := config.Outputs["ios"]
-	if !reflect.DeepEqual(output.Languages, []string{"cs"}) || output.IncludeEmpty || output.SourceLanguage != "cs" {
+	if !reflect.DeepEqual(output.Languages, []string{"cs"}) || output.IncludeMissing || output.SourceLanguage != "cs" {
 		t.Fatalf("incorrect overridden output: %+v", output)
 	}
 }

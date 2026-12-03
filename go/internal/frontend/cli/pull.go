@@ -146,7 +146,7 @@ type plannedDownload struct {
 	Layout         download.Layout `json:"layout"`
 	LanguageIDs    []string        `json:"languageIds"`
 	SourceLanguage string          `json:"sourceLanguageId,omitempty"`
-	IncludeEmpty   bool            `json:"includeEmptyTranslations"`
+	IncludeMissing bool            `json:"includeMissingTranslations"`
 	Path           string          `json:"path"`
 }
 
@@ -154,7 +154,7 @@ func downloadPreview(files []download.File) []plannedDownload {
 	result := make([]plannedDownload, 0, len(files))
 	for _, file := range files {
 		result = append(result, plannedDownload{file.Output, file.Project, file.Format, file.Layout, file.Languages,
-			file.SourceLanguage, file.IncludeEmpty, file.Path})
+			file.SourceLanguage, file.IncludeMissing, file.Path})
 	}
 	return result
 }

@@ -59,7 +59,7 @@ locale_map = { en = "values", cs = "values-cs" }
 Configuration rules:
 
 - `config_version = 1` is required. Outputs reference project aliases. Unknown fields fail.
-- Project `languages`, `source_language`, and `include_empty` can be overridden per output; lists are replaced, not merged. `languages = "*"` selects project languages.
+- Project `languages`, `source_language`, and `include_missing` can be overridden per output; lists are replaced, not merged. `languages = "*"` selects project languages.
 - Use exact API language IDs from `list-project-languages` or `info`; `cs`, `cs-CZ`, and `cs_CZ` are distinct. Do not infer or normalize IDs.
 - `{language}` uses the target ID. `{locale}` requires an explicit output `locale_map`. `language_aliases` maps target IDs to whole-file source languages, not missing-key fallbacks.
 - Standalone `export` and configured `pull` support Android/Compose, Apple, `xcstrings`, `stringsdict`, JSON variants, ARB, Gettext, spreadsheets, and others. Consult the configuration reference for exact tokens.

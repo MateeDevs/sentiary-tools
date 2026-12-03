@@ -35,7 +35,7 @@ func Open(directory, server string) (*Cache, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Cache{filepath.Join(directory, download.Digest([]byte(identity)))}, nil
+	return &Cache{filepath.Join(directory, download.Digest([]byte(identity)), fmt.Sprintf("v%d", download.SnapshotVersion))}, nil
 }
 func NormalizeServer(server string) (string, error) {
 	u, err := url.Parse(server)
@@ -80,7 +80,7 @@ func (c *Cache) metadata() ([]download.Snapshot, error) {
 		if err = json.Unmarshal(content, &snapshot); err != nil {
 			return nil, fmt.Errorf("corrupt cache metadata: %w", err)
 		}
-		if (snapshot.Version != 1 && snapshot.Version != download.SnapshotVersion) || !validHash(snapshot.Selection) || snapshot.CompletedAt.IsZero() {
+		if snapshot.Version != download.SnapshotVersion || !validHash(snapshot.Selection) || snapshot.CompletedAt.IsZero() {
 			return nil, fmt.Errorf("invalid cache metadata")
 		}
 		for key, export := range snapshot.Exports {

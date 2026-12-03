@@ -18,7 +18,7 @@ import (
 type defaults struct {
 	Languages      any     `toml:"languages"`
 	SourceLanguage *string `toml:"source_language"`
-	IncludeEmpty   *bool   `toml:"include_empty"`
+	IncludeMissing *bool   `toml:"include_missing"`
 }
 
 type project struct {
@@ -130,9 +130,9 @@ func load(filename, directory string, getenv func(string) string, offline bool) 
 		if err != nil {
 			return download.Config{}, fmt.Errorf("output %q: %w", name, err)
 		}
-		includeEmpty := parent.IncludeEmpty
-		if raw.IncludeEmpty != nil {
-			includeEmpty = raw.IncludeEmpty
+		includeMissing := parent.IncludeMissing
+		if raw.IncludeMissing != nil {
+			includeMissing = raw.IncludeMissing
 		}
 		source := raw.SourceLanguage
 		if source == nil {
@@ -166,7 +166,7 @@ func load(filename, directory string, getenv func(string) string, offline bool) 
 			options.Keys = &keys
 		}
 		config.Outputs[name] = download.Output{Project: raw.Project, Format: raw.Format, Layout: layout, Options: options,
-			Languages: ids, AllLanguages: all, SourceLanguage: sourceLanguage, IncludeEmpty: includeEmpty != nil && *includeEmpty,
+			Languages: ids, AllLanguages: all, SourceLanguage: sourceLanguage, IncludeMissing: includeMissing != nil && *includeMissing,
 			Path: raw.Path, LocaleMap: localeMap, LanguageAliases: raw.LanguageAliases}
 		if err := download.ValidateOutput(config.Outputs[name]); err != nil {
 			return download.Config{}, fmt.Errorf("output %q: %w", name, err)

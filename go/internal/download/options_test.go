@@ -2,18 +2,16 @@ package download
 
 import (
 	"context"
-	"encoding/json"
 	"reflect"
 	"testing"
 )
 
-func TestLegacyRequestIdentityRemainsByteCompatible(t *testing.T) {
+func TestMissingTranslationPolicyInvalidatesEarlierCache(t *testing.T) {
 	file := File{Project: "app", Format: "json", Layout: PerLanguage, Languages: []string{"en"}}
 	request := RequestFor(config(), file)
 	legacy := []byte(`{"ProjectID":"p","Format":"json","Layout":"per_language","Languages":["en"],"SourceLanguage":"","IncludeEmpty":false}`)
-	if request.ID() != Digest(legacy) {
-		data, _ := json.Marshal(request)
-		t.Fatalf("legacy identity changed: %s", data)
+	if request.ID() == Digest(legacy) {
+		t.Fatal("cached bytes from the old empty-translation policy must be regenerated")
 	}
 }
 

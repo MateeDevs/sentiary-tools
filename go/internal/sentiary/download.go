@@ -69,10 +69,10 @@ func (client *Client) ExportStrings(ctx context.Context, input ExportInput) ([]b
 		return nil, err
 	}
 	file := download.File{
-		Format:       strings.ToLower(strings.TrimSpace(input.Format)),
-		Languages:    []string{strings.TrimSpace(input.LanguageID)},
-		Layout:       download.PerLanguage,
-		IncludeEmpty: input.IncludeEmptyTranslations,
+		Format:         strings.ToLower(strings.TrimSpace(input.Format)),
+		Languages:      []string{strings.TrimSpace(input.LanguageID)},
+		Layout:         download.PerLanguage,
+		IncludeMissing: input.IncludeMissingTranslations,
 	}
 	contents, err := client.exportFiles(ctx, projectID, map[string]download.File{"file": file})
 	return contents["file"], err
@@ -85,7 +85,7 @@ type exportFile struct {
 	Format         string   `json:"format"`
 	Languages      []string `json:"languages"`
 	SourceLanguage string   `json:"sourceLanguage,omitempty"`
-	IncludeEmpty   bool     `json:"includeEmptyTranslations"`
+	IncludeMissing bool     `json:"includeMissingTranslations"`
 	*download.ExportOptions
 }
 
@@ -115,7 +115,7 @@ func makeExportFile(id string, file download.File) (exportFile, error) {
 	default:
 		return exportFile{}, fmt.Errorf("unsupported export layout")
 	}
-	payload := exportFile{ID: id, Format: file.Format, Languages: file.Languages, IncludeEmpty: file.IncludeEmpty, ExportOptions: file.Options.Canonical()}
+	payload := exportFile{ID: id, Format: file.Format, Languages: file.Languages, IncludeMissing: file.IncludeMissing, ExportOptions: file.Options.Canonical()}
 	if file.Layout == download.Combined {
 		payload.SourceLanguage = file.SourceLanguage
 	}

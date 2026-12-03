@@ -475,7 +475,7 @@ sentiary-cli export --format=xlsx --language=cs --output=translations.xlsx
 | `--project-id` | Existing project ID; fallback: `SENTIARY_PROJECT_ID` | string; Required after fallback; `""` | `--project-id=PROJECT_ID` |
 | `--format` | [Export format](../configuration/reference.md), trimmed and case-normalized | string; Required; `""` | `--format=json` |
 | `--language` | Exact API language ID (BCP 47 for project language management) | string; Required; `""` | `--language=cs` |
-| `--include-empty` | true or false | bool; Optional; `false` | `--include-empty=true` |
+| `--include-missing` | true or false | bool; Optional; `false` | `--include-missing=true` |
 | `--output` | File path or - for stdout | string; Optional; `"-"` | `--output=strings.json` |
 
 The example assumes `SENTIARY_PROJECT_ID=PROJECT_ID`; `--project-id=PROJECT_ID` overrides it.

@@ -47,7 +47,7 @@ type Output struct {
 	Languages       []string
 	AllLanguages    bool
 	SourceLanguage  string
-	IncludeEmpty    bool
+	IncludeMissing  bool
 	Path            string
 	LocaleMap       map[string]string
 	LanguageAliases map[string]string
@@ -74,7 +74,7 @@ type File struct {
 	Layout         Layout
 	Languages      []string
 	SourceLanguage string
-	IncludeEmpty   bool
+	IncludeMissing bool
 	Path           string
 }
 
@@ -145,7 +145,7 @@ func Plan(ctx context.Context, config Config, selected []string, repository Repo
 		}
 		languages = slices.Sorted(slices.Values(languages))
 		base := File{Output: name, Project: output.Project, Format: output.Format, Layout: output.Layout,
-			Languages: languages, SourceLanguage: output.SourceLanguage, IncludeEmpty: output.IncludeEmpty, Options: output.Options}
+			Languages: languages, SourceLanguage: output.SourceLanguage, IncludeMissing: output.IncludeMissing, Options: output.Options}
 		if output.Layout == Combined {
 			if !slices.Contains(languages, output.SourceLanguage) {
 				return nil, fmt.Errorf("output %q: source_language must be selected", name)

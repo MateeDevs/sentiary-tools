@@ -21,13 +21,13 @@ func TestResourceExportPostsValuesAndPreservesBytes(t *testing.T) {
 		}
 		var batch struct {
 			Files []struct {
-				ID           string   `json:"id"`
-				IncludeEmpty bool     `json:"includeEmptyTranslations"`
-				Format       string   `json:"format"`
-				Languages    []string `json:"languages"`
-				Keys         []string `json:"keys"`
-				Required     []string `json:"requiredKeys"`
-				Plurals      []string `json:"pluralBases"`
+				ID             string   `json:"id"`
+				IncludeMissing bool     `json:"includeMissingTranslations"`
+				Format         string   `json:"format"`
+				Languages      []string `json:"languages"`
+				Keys           []string `json:"keys"`
+				Required       []string `json:"requiredKeys"`
+				Plurals        []string `json:"pluralBases"`
 			} `json:"files"`
 		}
 		decoder := json.NewDecoder(r.Body)

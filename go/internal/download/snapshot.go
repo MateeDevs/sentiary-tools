@@ -30,13 +30,13 @@ type Request struct {
 	Layout         Layout
 	Languages      []string
 	SourceLanguage string
-	IncludeEmpty   bool
+	IncludeMissing bool
 	Options        *ExportOptions `json:",omitempty"`
 }
 
 func RequestFor(config Config, file File) Request {
 	return Request{ProjectID: config.Projects[file.Project].ID, Format: file.Format, Layout: file.Layout,
-		Languages: slices.Sorted(slices.Values(file.Languages)), SourceLanguage: file.SourceLanguage, IncludeEmpty: file.IncludeEmpty,
+		Languages: slices.Sorted(slices.Values(file.Languages)), SourceLanguage: file.SourceLanguage, IncludeMissing: file.IncludeMissing,
 		Options: file.Options.Canonical()}
 }
 func Digest(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }
@@ -49,7 +49,7 @@ type CachedExport struct {
 	Valid    bool   `json:"-"`
 }
 
-const SnapshotVersion = 2
+const SnapshotVersion = 3
 
 type Snapshot struct {
 	Version     int
@@ -102,7 +102,7 @@ func selectionID(config Config) string {
 			source = ""
 		}
 		requests = append(requests, (Request{ProjectID: config.Projects[output.Project].ID, Format: output.Format, Layout: output.Layout,
-			Languages: slices.Sorted(slices.Values(languages)), SourceLanguage: source, IncludeEmpty: output.IncludeEmpty,
+			Languages: slices.Sorted(slices.Values(languages)), SourceLanguage: source, IncludeMissing: output.IncludeMissing,
 			Options: output.Options.Canonical()}).ID())
 	}
 	slices.Sort(requests)

@@ -33,17 +33,17 @@ func TestExportCommandPostsSelectionAndWritesExactBytes(t *testing.T) {
 				t.Fatal("missing export credential")
 			}
 			var body struct {
-				ID           string   `json:"id"`
-				Format       string   `json:"format"`
-				Languages    []string `json:"languages"`
-				IncludeEmpty bool     `json:"includeEmptyTranslations"`
+				ID             string   `json:"id"`
+				Format         string   `json:"format"`
+				Languages      []string `json:"languages"`
+				IncludeMissing bool     `json:"includeMissingTranslations"`
 			}
 			decoder := json.NewDecoder(request.Body)
 			decoder.DisallowUnknownFields()
 			if err := decoder.Decode(&body); err != nil {
 				t.Fatal(err)
 			}
-			if body.Format != "xlsx" || !slices.Equal(body.Languages, []string{"cs-CZ"}) || !body.IncludeEmpty {
+			if body.Format != "xlsx" || !slices.Equal(body.Languages, []string{"cs-CZ"}) || !body.IncludeMissing {
 				t.Fatalf("unexpected selection: %+v", body)
 			}
 			return textResponse(request, string(content)), nil
@@ -53,7 +53,7 @@ func TestExportCommandPostsSelectionAndWritesExactBytes(t *testing.T) {
 	app := New(api)
 	app.Stdout = stdout
 	app.Stderr = io.Discard
-	if err := app.Run(context.Background(), []string{"export", "--project-id=asdf", "--format=XLSX", "--language=cs-CZ", "--include-empty"}); err != nil {
+	if err := app.Run(context.Background(), []string{"export", "--project-id=asdf", "--format=XLSX", "--language=cs-CZ", "--include-missing"}); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(stdout.Bytes(), content) {

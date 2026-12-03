@@ -2,7 +2,6 @@ package exportcache
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -14,48 +13,33 @@ import (
 	"github.com/MateeDevs/sentiary-tools/go/internal/download"
 )
 
-func TestReadsCompletedSetsWrittenByPreviousCLI(t *testing.T) {
-	cache, err := Open(t.TempDir(), "https://example.test")
+func TestOldTranslationPolicyCacheDoesNotBlockOrSatisfyPulls(t *testing.T) {
+	directory := t.TempDir()
+	server := "https://example.test"
+	legacySets := filepath.Join(directory, download.Digest([]byte(server)), "sets")
+	if err := os.MkdirAll(legacySets, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(legacySets, "old.json"), []byte(`{"Version":2}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cache, err := Open(directory, server)
 	if err != nil {
-		t.Fatal(err)
-	}
-	set := testSet("old-set", "binary")
-	if err := cache.Publish(set); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(cache.directory, "sets", set.Selection+".json")
-	content, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var metadata map[string]any
-	if err := json.Unmarshal(content, &metadata); err != nil {
-		t.Fatal(err)
-	}
-	metadata["Version"] = 1
-	metadata["Projects"] = map[string]any{"p": map[string]any{"projectGeneration": "g", "dataRevision": "1", "exporterVersion": "v", "languages": []string{"en"}}}
-	content, err = json.Marshal(metadata)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, content, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	sets, err := cache.Read()
-	if err != nil || len(sets) != 1 || sets[0].Projects["p"].TermsLastModified != nil {
-		t.Fatalf("invalid legacy set: %+v, %v", sets, err)
+	if err != nil || len(sets) != 0 {
+		t.Fatalf("unexpected cached sets: %v, %v", sets, err)
 	}
-	for _, export := range sets[0].Exports {
-		if !export.Valid || string(export.Content) != "binary" {
-			t.Fatal("offline bytes lost")
-		}
+	if err := cache.Publish(testSet("selection", "new")); err != nil {
+		t.Fatal(err)
 	}
 }
 
 func testSet(selection, content string) download.Snapshot {
 	request := download.Request{ProjectID: "p", Format: "xlsx", Layout: download.PerLanguage, Languages: []string{"en"}}
 	data := []byte(content)
-	return download.Snapshot{Version: 2, Selection: download.Digest([]byte(selection)), CompletedAt: time.Now().UTC(),
+	return download.Snapshot{Version: download.SnapshotVersion, Selection: download.Digest([]byte(selection)), CompletedAt: time.Now().UTC(),
 		Projects: map[string]download.State{"p": {Languages: []string{"en"}}},
 		Exports:  map[string]download.CachedExport{request.ID(): {Request: request, Checksum: download.Digest(data), Content: data, Valid: true}}}
 }
@@ -206,14 +190,15 @@ func TestExplicitCacheDirectoryOverridesEnvironment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if filepath.Dir(cache.directory) != explicit {
+	suffix := filepath.Join(download.Digest([]byte("https://example.test")), fmt.Sprintf("v%d", download.SnapshotVersion))
+	if cache.directory != filepath.Join(explicit, suffix) {
 		t.Fatal("explicit cache directory did not win")
 	}
 	implicit, err := Open("", "https://example.test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if filepath.Dir(implicit.directory) != environment {
+	if implicit.directory != filepath.Join(environment, suffix) {
 		t.Fatal("environment cache directory ignored")
 	}
 }

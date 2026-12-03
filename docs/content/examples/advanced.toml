@@ -4,7 +4,7 @@ config_version = 1
 id = "YOUR_APP_PROJECT_ID"
 languages = "*"
 source_language = "en"
-include_empty = false
+include_missing = false
 
 [projects.web]
 id = "YOUR_WEB_PROJECT_ID"
@@ -35,7 +35,7 @@ format = "xcstrings"
 layout = "combined"
 languages = ["en", "cs"]
 source_language = "cs"
-include_empty = true
+include_missing = true
 path = "build/ios/Localizable.xcstrings"
 
 [outputs.sheet]

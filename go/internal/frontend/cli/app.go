@@ -384,7 +384,7 @@ func (app *App) runExport(ctx context.Context, args []string) error {
 	projectID := flags.String("project-id", "", "Project ID. Uses SENTIARY_PROJECT_ID when empty.")
 	format := flags.String("format", "", "Localization export format, for example json, android, or xlsx.")
 	language := flags.String("language", "", "Language ID to export.")
-	includeEmpty := flags.Bool("include-empty", false, "Include empty translations.")
+	includeMissing := flags.Bool("include-missing", false, "Include terms without a saved translation.")
 	outputPath := flags.String("output", "-", "Output file. Use - for standard output.")
 	if err := app.parse(flags, args); err != nil {
 		return err
@@ -397,10 +397,10 @@ func (app *App) runExport(ctx context.Context, args []string) error {
 	}
 
 	content, err := app.API.ExportStrings(ctx, sentiary.ExportInput{
-		ProjectID:                *projectID,
-		LanguageID:               *language,
-		Format:                   *format,
-		IncludeEmptyTranslations: *includeEmpty,
+		ProjectID:                  *projectID,
+		LanguageID:                 *language,
+		Format:                     *format,
+		IncludeMissingTranslations: *includeMissing,
 	})
 	if err != nil {
 		return err
