@@ -1,5 +1,6 @@
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
+
 plugins {
-    kotlin("jvm")
     `java-gradle-plugin`
     `kotlin-dsl`
     id("org.jlleitschuh.gradle.ktlint") version "13.1.0"
@@ -20,6 +21,11 @@ tasks.withType<Test> {
 }
 
 kotlin {
+    compilerOptions {
+        // Gradle 8.0's Kotlin DSL needs Kotlin 1.8 metadata.
+        languageVersion.set(KotlinVersion.KOTLIN_1_8)
+        apiVersion.set(KotlinVersion.KOTLIN_1_8)
+    }
     jvmToolchain(
         libs.versions.java
             .get()

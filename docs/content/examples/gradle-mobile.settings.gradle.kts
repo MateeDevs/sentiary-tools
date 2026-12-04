@@ -6,12 +6,12 @@ pluginManagement {
     }
 }
 plugins {
-    id("com.sentiary.gradle") version "2.3.0"
+    id("com.sentiary.gradle") version "2.3.1"
 }
 rootProject.name = "sentiary-mobile-example"
 include(":android:app", ":shared")
 
-sentiary {
+extensions.configure<com.sentiary.SentiaryExtension> {
     android {
         create("app") {
             modulePath = ":android:app"

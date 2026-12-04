@@ -10,6 +10,7 @@ tags:
 | --- | --- |
 | `command not found` | Installation directory and shell PATH; inspect resolved executable |
 | Unknown `pull` or `init` command | Install the current CLI; inspect the resolved executable, version, and command help |
+| Plugin requires Gradle 9.1.0 on a Gradle 8 build | Use Sentiary plugin 2.3.1 or newer from the Gradle Plugin Portal. See the [plugin setup](gradle/index.md#setup). |
 | No `sentiary.toml` found | Run inside its directory tree or pass `--config` |
 | Invalid TOML or unsupported fields | Exact field names, types, and `config_version = 1`; local supplement allows only `user_api_key` |
 | Unexpected credential used | Check [credential priority](configuration/reference.md#project-environment-credentials); an invalid selected key fails without fallback |

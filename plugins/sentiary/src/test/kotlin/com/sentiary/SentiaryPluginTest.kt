@@ -2,8 +2,12 @@ package com.sentiary
 
 import com.google.gson.JsonParser
 import org.gradle.testkit.runner.GradleRunner
+import org.gradle.util.GradleVersion
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -20,19 +24,26 @@ class SentiaryPluginTest {
             writeText(text.trimIndent())
         }
 
-    private fun runner(vararg args: String) =
-        GradleRunner
-            .create()
-            .withProjectDir(directory)
-            .withPluginClasspath()
-            .withArguments(
-                *args,
-                "--stacktrace",
-                "--configuration-cache",
-                "-Dorg.gradle.unsafe.isolated-projects=true",
-                "--parallel",
-                "--max-workers=2",
-            )
+    private fun runner(
+        vararg args: String,
+        gradleVersion: String = "9.1.0",
+    ) = GradleRunner
+        .create()
+        .withGradleVersion(gradleVersion)
+        .withProjectDir(directory)
+        .withPluginClasspath()
+        .withArguments(
+            *args,
+            "--stacktrace",
+            "--configuration-cache",
+            "--parallel",
+            "--max-workers=2",
+            *if (GradleVersion.version(gradleVersion) >= GradleVersion.version("8.8")) {
+                arrayOf("-Dorg.gradle.unsafe.isolated-projects=true")
+            } else {
+                emptyArray()
+            },
+        )
 
     private fun cli(): File =
         write(
@@ -59,7 +70,9 @@ class SentiaryPluginTest {
     """,
         ).apply { setExecutable(true) }
 
-    @Test fun `generic task needs no frameworks and runs again with configuration reuse`() {
+    @ParameterizedTest
+    @ValueSource(strings = ["8.0", "8.14.5", "9.1.0"])
+    fun `generic task needs no frameworks and runs again with configuration reuse`(gradleVersion: String) {
         val cli = cli()
         write(
             "settings.gradle.kts",
@@ -74,13 +87,13 @@ class SentiaryPluginTest {
             "sentiary.cliExecutable=${cli.absolutePath}\norg.jetbrains.compose.hot.reload.disable=true\nkotlin.internal.collectFUSMetrics=false",
         )
         // Configuration alone must not execute the CLI or read a missing config.
-        runner("help").build()
+        runner("help", gradleVersion = gradleVersion).build()
         assertTrue(!directory.resolve("pulls.log").exists())
-        runner("sentiaryPull").build()
-        val repeated = runner("sentiaryPull").build()
+        runner("sentiaryPull", gradleVersion = gradleVersion).build()
+        val repeated = runner("sentiaryPull", gradleVersion = gradleVersion).build()
         assertTrue(repeated.output.contains("Reusing configuration cache"), repeated.output)
         assertEquals(listOf("online", "online"), directory.resolve("pulls.log").readLines())
-        runner("sentiaryPull", "--offline").build()
+        runner("sentiaryPull", "--offline", gradleVersion = gradleVersion).build()
         assertEquals("offline", directory.resolve("pulls.log").readLines().last())
     }
 
@@ -101,11 +114,18 @@ class SentiaryPluginTest {
         assertTrue(result.output.contains("does not support integration protocol 1"), result.output)
     }
 
-    @Test fun `compose KMP stages conventional and explicit resources with one shared pull`() {
-        composeFixture()
-        val result = runner(":one:prepareComposeResourcesTaskForCommonMain", ":two:prepareComposeResourcesTaskForCommonMain").build()
+    @ParameterizedTest
+    @CsvSource("8.0, 2.0.21, 1.7.3", "8.14.5, 2.3.20, 1.10.3", "9.1.0, 2.3.20, 1.10.3")
+    fun `compose KMP stages conventional and explicit resources with one shared pull`(
+        gradleVersion: String,
+        kotlinVersion: String,
+        composeVersion: String,
+    ) {
+        composeFixture(kotlinVersion = kotlinVersion, composeVersion = composeVersion)
+        val tasks = arrayOf(":one:prepareComposeResourcesTaskForCommonMain", ":two:prepareComposeResourcesTaskForCommonMain")
+        val result = runner(*tasks, gradleVersion = gradleVersion).build()
         assertTrue(result.output.contains(":sentiaryPull"), result.output)
-        val repeated = runner(":one:prepareComposeResourcesTaskForCommonMain", ":two:prepareComposeResourcesTaskForCommonMain").build()
+        val repeated = runner(*tasks, gradleVersion = gradleVersion).build()
         assertTrue(repeated.output.contains("Reusing configuration cache"), repeated.output)
         assertEquals(listOf("online", "online"), directory.resolve("pulls.log").readLines())
         val staged = directory.resolve("one/build/sentiary/staging/compose/commonMain")
@@ -113,7 +133,7 @@ class SentiaryPluginTest {
         assertEquals("local", staged.resolve("files/local.txt").readText())
         assertEquals("extra", staged.resolve("files/extra.txt").readText())
         directory.resolve("generated").deleteRecursively()
-        runner(":one:prepareComposeResourcesTaskForCommonMain", ":two:prepareComposeResourcesTaskForCommonMain", "--offline").build()
+        runner(*tasks, "--offline", gradleVersion = gradleVersion).build()
         assertTrue(directory.resolve("generated/one/values/strings.xml").isFile)
         assertEquals("offline", directory.resolve("pulls.log").readLines().last())
     }
@@ -125,10 +145,16 @@ class SentiaryPluginTest {
         assertTrue(result.output.contains("Resource collision at values/strings.xml"), result.output)
     }
 
-    @Test fun `android app and library preserve resource layer priority with direct tasks`() {
-        androidFixture()
-        runner(":app:mergeFreeDebugResources", ":library:packageDebugResources").build()
-        val repeated = runner(":app:mergeFreeDebugResources", ":library:packageDebugResources").build()
+    @ParameterizedTest
+    @CsvSource("8.14.5, 8.13.2", "9.1.0, 9.0.0")
+    fun `android app and library preserve resource layer priority with direct tasks`(
+        gradleVersion: String,
+        androidPluginVersion: String,
+    ) {
+        androidFixture(androidPluginVersion)
+        val tasks = arrayOf(":app:mergeFreeDebugResources", ":library:packageDebugResources")
+        runner(*tasks, gradleVersion = gradleVersion).build()
+        val repeated = runner(*tasks, gradleVersion = gradleVersion).build()
         assertTrue(repeated.output.contains("Reusing configuration cache"), repeated.output)
         assertEquals(listOf("online", "online"), directory.resolve("pulls.log").readLines())
         for (layer in listOf("main", "debug", "free", "freeDebug")) {
@@ -172,7 +198,7 @@ class SentiaryPluginTest {
         assertTrue(result.output.contains("Unknown Compose source set missing"), result.output)
     }
 
-    private fun androidFixture() {
+    private fun androidFixture(androidPluginVersion: String = "9.0.0") {
         val cli = cli()
         write(
             "local.properties",
@@ -207,8 +233,8 @@ class SentiaryPluginTest {
             "build.gradle.kts",
             """
             plugins {
-                id("com.android.application") version "9.0.0" apply false
-                id("com.android.library") version "9.0.0" apply false
+                id("com.android.application") version "$androidPluginVersion" apply false
+                id("com.android.library") version "$androidPluginVersion" apply false
                 id("org.jetbrains.kotlin.android") version "2.3.20" apply false
             }
         """,
@@ -438,7 +464,11 @@ class SentiaryPluginTest {
         }
     }
 
-    private fun composeFixture(cli: File = cli()) {
+    private fun composeFixture(
+        cli: File = cli(),
+        kotlinVersion: String = "2.3.20",
+        composeVersion: String = "1.10.3",
+    ) {
         write(
             "gradle.properties",
             "sentiary.cliExecutable=${cli.absolutePath}\norg.jetbrains.compose.hot.reload.disable=true\nkotlin.internal.collectFUSMetrics=false",
@@ -450,7 +480,7 @@ class SentiaryPluginTest {
             plugins { id("com.sentiary.gradle") }
             rootProject.name = "compose-test"
             include(":one", ":two")
-            sentiary {
+            extensions.configure<com.sentiary.SentiaryExtension> {
                 compose {
                     create("one") { modulePath=":one"; output="one"; sourceSet="commonMain"; resourceRoot="generated/one"; localDirectories=listOf("extra/one") }
                     create("two") { modulePath=":two"; output="two"; sourceSet="commonMain"; resourceRoot="generated/two" }
@@ -462,9 +492,9 @@ class SentiaryPluginTest {
             "build.gradle.kts",
             """
             plugins {
-                kotlin("multiplatform") version "2.3.20" apply false
-                id("org.jetbrains.kotlin.plugin.compose") version "2.3.20" apply false
-                id("org.jetbrains.compose") version "1.10.3" apply false
+                kotlin("multiplatform") version "$kotlinVersion" apply false
+                id("org.jetbrains.kotlin.plugin.compose") version "$kotlinVersion" apply false
+                id("org.jetbrains.compose") version "$composeVersion" apply false
             }
         """,
         )

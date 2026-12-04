@@ -7,7 +7,8 @@ tags:
 
 ## Setup
 
-Apply the plugin once in root `settings.gradle.kts`:
+Apply Sentiary from the Gradle Plugin Portal in your root `settings.gradle.kts`.
+Use version 2.3.1 or newer on Gradle 8.
 
 ```kotlin
 pluginManagement {
@@ -18,7 +19,7 @@ pluginManagement {
     }
 }
 plugins {
-    id("com.sentiary.gradle") version "2.3.0"
+    id("com.sentiary.gradle") version "2.3.1"
 }
 ```
 
@@ -32,12 +33,17 @@ to modules and source sets.
 
 Term selection, required translations, and opt-in Android/Compose plurals also belong
 in [TOML output options](../configuration/reference.md#selection-required-translations-and-plurals).
-Use plugin 2.3.0 with its managed CLI v2.3.0 and a backend that supports timestamp-based pulls. Upgrade both tools together. Plugin 2.1.0 expects an earlier CLI result format.
+Plugin 2.3.1 installs CLI v2.3.0. Use a backend that supports timestamp-based pulls
+and POST resource exports.
 Default resource folders require explicit `locale_map` entries.
 
 ## Resource bindings
 
 The settings `sentiary` extension has two named containers: `android { create("NAME") { ... } }` and `compose { create("NAME") { ... } }`. The named TOML output must use the matching `android` or `compose` format and `per_language` layout. For other outputs, run `sentiaryPull` without a resource binding.
+
+The downloadable examples use `extensions.configure<com.sentiary.SentiaryExtension> { ... }`
+on all supported versions. Gradle 8.8 and newer also expose the shorter
+`sentiary { ... }` accessor.
 
 | Field | Type | Required | Default | Behavior / accepted values | Example |
 | --- | --- | --- | --- | --- | --- |
@@ -116,14 +122,15 @@ Gradle `--offline` forwards CLI `--offline`. It also needs a complete matching e
 
 | Component | Version |
 | --- | --- |
-| Gradle | 9.1.0 or newer |
-| Java | 21 |
-| Android Gradle Plugin | 9.0.0 (compile SDK 36) |
-| Kotlin for consuming projects | 2.3.20 |
-| Compose Multiplatform | 1.10.3 |
+| Gradle | 8.0 or newer |
+| Java | 17 or newer, subject to the Gradle version |
+| Android Gradle Plugin | 8.3.1 or newer for Android bindings. Tested with 8.13.2 on Gradle 8.14.5 and 9.0.0 on Gradle 9.1.0, both with compile SDK 36. |
+| Kotlin and Compose Multiplatform | Tested with Kotlin 2.0.21 and Compose 1.7.3 on Gradle 8.0, and Kotlin 2.3.20 and Compose 1.10.3 on Gradle 8.14.5 and 9.1.0. |
 | Sentiary CLI | 2.3.0, integration protocol 1 |
 
-Use this supported framework combination; other framework versions are not covered by this guide. Configuration Cache and Isolated Projects are supported. Online pulls still run to check freshness when Gradle reuses configuration.
+Use a framework version compatible with your Gradle version. The plugin
+supports Configuration Cache and supports Isolated Projects on Gradle 8.8 and
+newer. Online pulls still run to check freshness when Gradle reuses configuration.
 
 For Compose with Isolated Projects, see the required
 [framework settings](../troubleshooting.md#compose-and-isolated-projects).

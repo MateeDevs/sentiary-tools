@@ -1,7 +1,7 @@
 # Development
 
 Run commands from the `sentiary-tools` repository root. Use the Go version in
-[`go/go.mod`](https://github.com/MateeDevs/sentiary-tools/blob/main/go/go.mod) and JDK 21 for the Gradle plugin.
+[`go/go.mod`](https://github.com/MateeDevs/sentiary-tools/blob/main/go/go.mod) and JDK 17 for the Gradle plugin.
 Plugin integration fixtures also need Python 3 and Android SDK platform 36.
 
 ## Repository layout
