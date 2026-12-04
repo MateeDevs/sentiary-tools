@@ -1,5 +1,6 @@
 package com.sentiary
 
+import org.gradle.api.Action
 import org.gradle.api.GradleException
 import org.gradle.api.IsolatedAction
 import org.gradle.api.Plugin
@@ -10,7 +11,8 @@ import java.io.File
 
 class SentiaryPlugin : Plugin<Settings> {
     override fun apply(settings: Settings) {
-        require(GradleVersion.current() >= GradleVersion.version("9.1.0")) { "Sentiary 2 requires Gradle 9.1.0 or newer" }
+        val gradleVersion = GradleVersion.current().baseVersion
+        require(gradleVersion >= GradleVersion.version("8.0")) { "Sentiary 2 requires Gradle 8.0 or newer" }
         val extension = settings.extensions.create("sentiary", SentiaryExtension::class.java)
         settings.gradle.settingsEvaluated {
             val bindings = listOf("android" to extension.android, "compose" to extension.compose).flatMap { (kind, entries) ->
@@ -47,7 +49,7 @@ class SentiaryPlugin : Plugin<Settings> {
             ) {
                 throw GradleException("Only one Sentiary binding per source set is supported: ${duplicate.first().sourceSet}")
             }
-            settings.gradle.lifecycle.beforeProject(
+            val configureProject =
                 ConfigureProject(
                     settings.rootDir.absolutePath,
                     settings.gradle.gradleUserHomeDir
@@ -58,9 +60,23 @@ class SentiaryPlugin : Plugin<Settings> {
                     settings.providers.gradleProperty("sentiary.cliExecutable").orNull,
                     settings.gradle.startParameter.isOffline,
                     bindings,
-                ),
-            )
+                )
+            if (gradleVersion >= GradleVersion.version("8.8")) {
+                IsolatedProjectConfiguration.register(settings, configureProject)
+            } else {
+                settings.gradle.beforeProject(configureProject)
+            }
         }
+    }
+}
+
+// Keep references to the Gradle 8.8 lifecycle API off the older Gradle path.
+private object IsolatedProjectConfiguration {
+    fun register(
+        settings: Settings,
+        configureProject: Action<Project>,
+    ) {
+        settings.gradle.lifecycle.beforeProject(IsolatedAction(configureProject::execute))
     }
 }
 
@@ -72,7 +88,7 @@ private class ConfigureProject(
     private val executable: String?,
     private val offline: Boolean,
     private val bindings: List<Binding>,
-) : IsolatedAction<Project> {
+) : Action<Project> {
     override fun execute(project: Project) {
         if (project.path == ":") {
             project.tasks.register("sentiaryPull", SentiaryPull::class.java) {

@@ -81,6 +81,6 @@ For local development, see [building the CLI from source](../contributing/docume
 
 1. Update scripts that run `sentiary-cli export`. Replace `--include-empty` with `--include-missing`. Saved empty strings and whitespace are always exported. The flag adds placeholders for missing translations.
 2. Run `sentiary-cli pull` in each project. On the first pull after upgrading, the CLI renames `include_empty` to `include_missing` in the selected shared TOML file, keeping each project's default and each output's override. Review and commit the config change. A dry run previews the pull without editing the file.
-3. Run one online pull to populate the new cache before using offline builds. For Gradle builds, upgrade the Sentiary plugin to 2.3.0 as well.
+3. Run one online pull to populate the new cache before using offline builds. For Gradle builds, upgrade the [Sentiary plugin](../gradle/index.md#setup) to 2.3.1 or newer.
 
 If a project or output defines both key names, keep only `include_missing` with the intended value, then retry.

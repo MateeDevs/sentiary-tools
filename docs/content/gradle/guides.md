@@ -13,6 +13,7 @@ tags:
 ```
 
 Configure your existing Android/KMP build as follows. See the [reference](index.md) for every binding and override.
+For Gradle 8, use Sentiary plugin 2.3.1 or newer from the Gradle Plugin Portal.
 
 ## Android and KMP Compose
 
@@ -51,7 +52,10 @@ Run the consuming tasks online first to prime a complete export set (and the bin
 ./gradlew sentiaryPull --offline
 ```
 
-Run consuming tasks twice with `--configuration-cache` and `-Dorg.gradle.unsafe.isolated-projects=true`. Check for configuration reuse and one pull per task graph. Online pulls still run again to check freshness; configuration reuse does not skip them.
+Run consuming tasks twice with `--configuration-cache`. On Gradle 8.8 and newer,
+add `-Dorg.gradle.unsafe.isolated-projects=true` to check Isolated Projects as well.
+The second run should reuse the configuration and run the pull once to check
+for updates.
 
 ## Generic exports and Xcode
 
