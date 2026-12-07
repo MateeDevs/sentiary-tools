@@ -125,9 +125,15 @@ class SentiaryPluginTest {
 
     @ParameterizedTest
     @ValueSource(strings = ["8.0", "9.1.0"])
-    fun `rotated Gradle credential is used with configuration cache reuse`(gradleVersion: String) {
+    fun `changed project credential reference is used with configuration cache reuse`(gradleVersion: String) {
         credentialFixture()
-        val properties = write("test-kit/gradle.properties", "sentiary.credentials.FIXTURE_MOBILE_KEY=fixture-property-key")
+        val properties = write(
+            "test-kit/gradle.properties",
+            """
+            sentiary.credentials.FIXTURE_MOBILE_KEY=fixture-property-key
+            sentiary.credentials.FIXTURE_ROTATED_KEY=fixture-rotated-key
+            """,
+        )
         fun pull() =
             runner("sentiaryPull", gradleVersion = gradleVersion)
                 .withTestKitDir(properties.parentFile)
@@ -136,7 +142,8 @@ class SentiaryPluginTest {
 
         pull()
         assertEquals("property", receivedCredential())
-        properties.writeText("sentiary.credentials.FIXTURE_MOBILE_KEY=fixture-rotated-key")
+        val config = directory.resolve("config/mobile.toml")
+        config.writeText(config.readText().replace("FIXTURE_MOBILE_KEY", "FIXTURE_ROTATED_KEY"))
         val repeated = pull()
 
         assertTrue(repeated.output.contains("Reusing configuration cache"), repeated.output)
@@ -153,7 +160,8 @@ class SentiaryPluginTest {
         assertEquals("missing", receivedCredential())
     }
 
-    private fun credentialEnvironment() = System.getenv() - listOf("FIXTURE_MOBILE_KEY", "FIXTURE_UNREFERENCED_KEY")
+    private fun credentialEnvironment() =
+        System.getenv() - listOf("FIXTURE_MOBILE_KEY", "FIXTURE_ROTATED_KEY", "FIXTURE_UNREFERENCED_KEY")
 
     private fun receivedCredential() = directory.resolve("credential-source.txt").readText()
 
@@ -167,11 +175,14 @@ class SentiaryPluginTest {
                      'fixture-process-key':'process','fixture-rotated-key':'rotated'}
             assert os.getenv('FIXTURE_UNREFERENCED_KEY') is None
             assert all(value is None or value == '' or value not in arg for value in sources for arg in sys.argv)
+            mobile=os.getenv('FIXTURE_MOBILE_KEY')
+            rotated=os.getenv('FIXTURE_ROTATED_KEY')
+            assert mobile is None or rotated is None
             if sys.argv[1]=='version':
-                assert os.getenv('FIXTURE_MOBILE_KEY') in (None, '', 'fixture-process-key')
+                assert mobile in (None, '', 'fixture-process-key') and rotated is None
                 print('{"version":"test","integrationProtocols":[1]}')
             else:
-                pathlib.Path('credential-source.txt').write_text(sources[os.getenv('FIXTURE_MOBILE_KEY')])
+                pathlib.Path('credential-source.txt').write_text(sources[rotated if rotated is not None else mobile])
                 print('{"files":[]}')
             """,
         ).apply { setExecutable(true) }

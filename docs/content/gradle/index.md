@@ -91,8 +91,9 @@ Replace `SENTIARY_MOBILE_API_KEY` with the exact variable name from `api_key.env
 and `<project API key>` with your key. The process environment takes precedence.
 If the variable is present but empty, the CLI reports a missing or empty key.
 When the variable is absent, Gradle passes the property to the CLI in the
-online pull's environment. Changes take effect when the task runs, including
-on builds that reuse the Configuration Cache. Offline pulls do not need credentials.
+online pull's environment. The task reads the credential on each online build,
+including when Gradle reuses the Configuration Cache. Editing `gradle.properties`
+can invalidate the Configuration Cache. Offline pulls do not need credentials.
 
 In Holcim, `task resources:mobile` loads the variable from `.env.local`.
 Use the Gradle property for direct Gradle and IDE builds, which can run without
