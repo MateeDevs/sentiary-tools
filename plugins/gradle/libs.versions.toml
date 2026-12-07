@@ -2,6 +2,7 @@
 java = "17"
 pluginPublish = "2.0.0"
 gson = "2.13.2"
+tomlj = "2.2.0"
 junit = "5.13.4"
 
 [plugins]
@@ -9,5 +10,6 @@ pluginPublish = { id = "com.gradle.plugin-publish", version.ref = "pluginPublish
 
 [libraries]
 gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
+tomlj = { module = "org.tomlj:tomlj", version.ref = "tomlj" }
 junit = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher", version = "1.13.4" }

@@ -4,6 +4,7 @@ import org.gradle.api.DefaultTask
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
+import org.gradle.api.provider.ProviderFactory
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.TaskAction
 import org.gradle.process.ExecOperations
@@ -18,6 +19,9 @@ abstract class SentiaryPull
 constructor(
     private val exec: ExecOperations,
 ) : DefaultTask() {
+    @get:Inject
+    protected abstract val providerFactory: ProviderFactory
+
     @get:Internal abstract val buildRoot: Property<String>
 
     @get:Internal abstract val cliCache: Property<String>
@@ -41,6 +45,7 @@ constructor(
 
     @TaskAction
     fun pull() {
+        val workingDirectory = File(buildRoot.get())
         val executable =
             cliExecutable.get().takeIf(String::isNotBlank)?.let {
                 File(buildRoot.get(), it).let { file ->
@@ -49,12 +54,23 @@ constructor(
             }
                 ?: CliDistribution.install(File(cliCache.get()), cliVersion.get(), offline.get())
 
-        fun run(arguments: List<String>): String {
+        fun run(
+            arguments: List<String>,
+            useProjectCredentials: Boolean = false,
+        ): String {
             val stdout = ByteArrayOutputStream()
             exec
                 .exec {
-                    workingDir = File(buildRoot.get())
+                    workingDir = workingDirectory
                     commandLine(listOf(executable.absolutePath) + arguments)
+                    if (useProjectCredentials) {
+                        for (name in projectCredentialEnvironmentVariables(workingDirectory.toPath(), configPath.get())) {
+                            if (System.getenv(name) != null) continue
+                            val value = providerFactory.gradleProperty("sentiary.credentials.$name").orNull ?: continue
+                            require('\u0000' !in value) { "Sentiary credential property for $name contains a null character" }
+                            environment(name, value)
+                        }
+                    }
                     standardOutput = stdout
                 }.assertNormalExitValue()
             return stdout.toString(Charsets.UTF_8)
@@ -68,7 +84,7 @@ constructor(
             request.writeText(Protocol.request(bindings.get()))
             arguments += listOf("--integration-request", request.absolutePath)
         }
-        val result = run(arguments)
+        val result = run(arguments, useProjectCredentials = !offline.get())
         // Validate the envelope even when no source set consumes the result file.
         Protocol.files(result, "")
         resultFile.get().asFile.apply {

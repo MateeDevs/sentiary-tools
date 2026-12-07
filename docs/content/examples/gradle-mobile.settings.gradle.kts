@@ -6,7 +6,7 @@ pluginManagement {
     }
 }
 plugins {
-    id("com.sentiary.gradle") version "2.3.1"
+    id("com.sentiary.gradle") version "2.3.2"
 }
 rootProject.name = "sentiary-mobile-example"
 include(":android:app", ":shared")

@@ -9,6 +9,7 @@ plugins {
 
 dependencies {
     implementation(libs.gson)
+    implementation(libs.tomlj)
     testImplementation(kotlin("test"))
     testImplementation(gradleTestKit())
     testImplementation(libs.junit)
