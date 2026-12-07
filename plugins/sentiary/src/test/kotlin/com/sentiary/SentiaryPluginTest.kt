@@ -97,6 +97,104 @@ class SentiaryPluginTest {
         assertEquals("offline", directory.resolve("pulls.log").readLines().last())
     }
 
+    @Test fun `project credentials use the Gradle user home fallback`() {
+        credentialFixture()
+        val properties = write("test-kit/gradle.properties", "sentiary.credentials.FIXTURE_MOBILE_KEY=fixture-property-key")
+
+        val result = runner("sentiaryPull")
+            .withTestKitDir(properties.parentFile)
+            .withEnvironment(credentialEnvironment())
+            .build()
+
+        assertEquals("property", receivedCredential())
+        assertTrue(!result.output.contains("fixture-property-key"))
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["fixture-process-key", ""])
+    fun `process environment takes precedence over a Gradle credential`(value: String) {
+        credentialFixture()
+        directory.resolve("gradle.properties").appendText("\nsentiary.credentials.FIXTURE_MOBILE_KEY=fixture-property-key\n")
+
+        runner("sentiaryPull")
+            .withEnvironment(credentialEnvironment() + ("FIXTURE_MOBILE_KEY" to value))
+            .build()
+
+        assertEquals(if (value.isEmpty()) "empty" else "process", receivedCredential())
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["8.0", "9.1.0"])
+    fun `rotated Gradle credential is used with configuration cache reuse`(gradleVersion: String) {
+        credentialFixture()
+        val properties = write("test-kit/gradle.properties", "sentiary.credentials.FIXTURE_MOBILE_KEY=fixture-property-key")
+        fun pull() =
+            runner("sentiaryPull", gradleVersion = gradleVersion)
+                .withTestKitDir(properties.parentFile)
+                .withEnvironment(credentialEnvironment())
+                .build()
+
+        pull()
+        assertEquals("property", receivedCredential())
+        properties.writeText("sentiary.credentials.FIXTURE_MOBILE_KEY=fixture-rotated-key")
+        val repeated = pull()
+
+        assertTrue(repeated.output.contains("Reusing configuration cache"), repeated.output)
+        assertEquals("rotated", receivedCredential())
+        assertTrue(!repeated.output.contains("fixture-rotated-key"))
+    }
+
+    @Test fun `offline pull does not load Gradle credentials`() {
+        credentialFixture()
+        directory.resolve("gradle.properties").appendText("\nsentiary.credentials.FIXTURE_MOBILE_KEY=fixture-property-key\n")
+
+        runner("sentiaryPull", "--offline").withEnvironment(credentialEnvironment()).build()
+
+        assertEquals("missing", receivedCredential())
+    }
+
+    private fun credentialEnvironment() = System.getenv() - listOf("FIXTURE_MOBILE_KEY", "FIXTURE_UNREFERENCED_KEY")
+
+    private fun receivedCredential() = directory.resolve("credential-source.txt").readText()
+
+    private fun credentialFixture() {
+        val cli = write(
+            "credential-cli.py",
+            """
+            #!/usr/bin/env python3
+            import os,pathlib,sys
+            sources={None:'missing','':'empty','fixture-property-key':'property',
+                     'fixture-process-key':'process','fixture-rotated-key':'rotated'}
+            assert os.getenv('FIXTURE_UNREFERENCED_KEY') is None
+            assert all(value is None or value == '' or value not in arg for value in sources for arg in sys.argv)
+            if sys.argv[1]=='version':
+                assert os.getenv('FIXTURE_MOBILE_KEY') in (None, '', 'fixture-process-key')
+                print('{"version":"test","integrationProtocols":[1]}')
+            else:
+                pathlib.Path('credential-source.txt').write_text(sources[os.getenv('FIXTURE_MOBILE_KEY')])
+                print('{"files":[]}')
+            """,
+        ).apply { setExecutable(true) }
+        write("settings.gradle.kts", "plugins { id(\"com.sentiary.gradle\") }")
+        write(
+            "gradle.properties",
+            """
+            sentiary.cliExecutable=${cli.absolutePath}
+            sentiary.config=config/mobile.toml
+            sentiary.credentials.FIXTURE_UNREFERENCED_KEY=fixture-unreferenced-key
+            """,
+        )
+        write(
+            "config/mobile.toml",
+            """
+            [projects."mobile.app"]
+            api_key = {
+                env = 'FIXTURE_MOBILE_KEY',
+            }
+            """,
+        )
+    }
+
     @Test fun `incompatible override fails clearly`() {
         val cli = write(
             "incompatible.sh",

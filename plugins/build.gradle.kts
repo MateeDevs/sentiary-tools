@@ -4,5 +4,5 @@ plugins {
 
 allprojects {
     group = "com.sentiary"
-    version = "2.3.1"
+    version = "2.3.2"
 }

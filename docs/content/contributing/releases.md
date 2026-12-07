@@ -38,8 +38,8 @@ pluginManagement {
 plugins { id("com.sentiary.gradle") }
 ```
 
-The implementation coordinates are `com.sentiary:sentiary:2.3.1`.
-The plugin marker is `com.sentiary.gradle:com.sentiary.gradle.gradle.plugin:2.3.1`
+The implementation coordinates are `com.sentiary:sentiary:2.3.2`.
+The plugin marker is `com.sentiary.gradle:com.sentiary.gradle.gradle.plugin:2.3.2`
 and references that implementation. From the repository root, generate both POMs
 locally without publishing:
 

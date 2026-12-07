@@ -19,7 +19,7 @@ pluginManagement {
     }
 }
 plugins {
-    id("com.sentiary.gradle") version "2.3.1"
+    id("com.sentiary.gradle") version "2.3.2"
 }
 ```
 
@@ -33,7 +33,7 @@ to modules and source sets.
 
 Term selection, required translations, and opt-in Android/Compose plurals also belong
 in [TOML output options](../configuration/reference.md#selection-required-translations-and-plurals).
-Plugin 2.3.1 installs CLI v2.3.0. Use a backend that supports timestamp-based pulls
+Plugin 2.3.2 installs CLI v2.3.0. Use a backend that supports timestamp-based pulls
 and POST resource exports.
 Default resource folders require explicit `locale_map` entries.
 
@@ -78,11 +78,28 @@ to the build root.
 
 ## Project credentials
 
-Configure credentials in TOML with `api_key = { env = "VARIABLE_NAME" }` and make
-the variable available to Gradle. The CLI resolves credentials when the task runs,
-including after Configuration Cache reuse; keys are not copied into task properties.
+If a project declares `api_key = { env = "SENTIARY_MOBILE_API_KEY" }` in
+`sentiary.toml`, plugin 2.3.2 and newer can read a fallback from your user-level
+`~/.gradle/gradle.properties` (`$GRADLE_USER_HOME/gradle.properties` if you set
+a custom Gradle User Home). Keep the key in this local file and out of version control.
+
+```properties
+sentiary.credentials.SENTIARY_MOBILE_API_KEY=<project API key>
+```
+
+Replace `SENTIARY_MOBILE_API_KEY` with the exact variable name from `api_key.env`
+and `<project API key>` with your key. The process environment takes precedence.
+If the variable is present but empty, the CLI reports a missing or empty key.
+When the variable is absent, Gradle passes the property to the CLI in the
+online pull's environment. Changes take effect when the task runs, including
+on builds that reuse the Configuration Cache. Offline pulls do not need credentials.
+
+In Holcim, `task resources:mobile` loads the variable from `.env.local`.
+Use the Gradle property for direct Gradle and IDE builds, which can run without
+that Task wrapper.
+
 See the [credential reference](../configuration/reference.md#project-environment-credentials)
-for alternatives and priority rules.
+for other CLI credential sources.
 
 ## Tasks and automatic build dependencies
 
