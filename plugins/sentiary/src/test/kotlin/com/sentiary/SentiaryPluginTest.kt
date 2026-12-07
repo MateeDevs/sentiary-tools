@@ -160,8 +160,7 @@ class SentiaryPluginTest {
         assertEquals("missing", receivedCredential())
     }
 
-    private fun credentialEnvironment() =
-        System.getenv() - listOf("FIXTURE_MOBILE_KEY", "FIXTURE_ROTATED_KEY", "FIXTURE_UNREFERENCED_KEY")
+    private fun credentialEnvironment() = System.getenv() - listOf("FIXTURE_MOBILE_KEY", "FIXTURE_ROTATED_KEY", "FIXTURE_UNREFERENCED_KEY")
 
     private fun receivedCredential() = directory.resolve("credential-source.txt").readText()
 
